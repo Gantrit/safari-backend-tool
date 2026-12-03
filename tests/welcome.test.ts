@@ -1,0 +1,40 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { computeWelcomeStatus, chatUrl, type OmMessage } from '../lib/welcome.ts';
+
+const sub = '2026-12-03T20:52:00.000Z';
+const me = (at: string, isNew: boolean, type: string | null = 'am', user: string | null = null): OmMessage =>
+  ({ id: at, is_sent_by_me: true, is_new: isNew, created_at: at, sender: { type, user_id: user } });
+const fan = (at: string): OmMessage => ({ id: at, is_sent_by_me: false, is_new: false, created_at: at, sender: { type: null, user_id: null } });
+
+test('unseen when the welcome message still has one tick', () => {
+  const r = computeWelcomeStatus(sub, [me('2026-12-03T20:53:00Z', true)]);
+  assert.equal(r.status, 'unseen');
+  assert.equal(r.welcomeIsAuto, true);
+});
+
+test('seen when the fan read but did not answer', () => {
+  const r = computeWelcomeStatus(sub, [me('2026-12-03T20:53:00Z', false)]);
+  assert.equal(r.status, 'seen');
+});
+
+test('replied wins over seen and records the chatter', () => {
+  const r = computeWelcomeStatus(sub, [
+    me('2026-12-03T20:53:00Z', false),
+    fan('2026-12-03T20:55:00Z'),
+    me('2026-12-03T20:57:00Z', true, 'chatter', '228022'),
+  ]);
+  assert.equal(r.status, 'replied');
+  assert.equal(r.firstFanReplyAt, '2026-12-03T20:55:00Z');
+  assert.equal(r.lastChatterId, 228022);
+});
+
+test('messages from before the subscription are ignored', () => {
+  const r = computeWelcomeStatus(sub, [fan('2026-07-01T10:00:00Z'), me('2026-07-01T10:01:00Z', false)]);
+  assert.equal(r.status, 'no_message');
+});
+
+test('chat link points to the OnlyFans chat', () => {
+  assert.equal(chatUrl('onlyfans', '608148856'), 'https://onlyfans.com/my/chats/chat/608148856');
+  assert.equal(chatUrl('fansly', '1'), null);
+});

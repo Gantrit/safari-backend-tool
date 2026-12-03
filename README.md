@@ -1,0 +1,64 @@
+# Safari Backend-Tool
+
+Internes Dashboard für Chatter und Management von Safari Studios. Liest alle Daten
+aus der OnlyMonsters-API; OnlyFans wird nie direkt angesprochen.
+
+## MVP-Umfang
+
+- Login per E-Mail-Link oder Passwort (Supabase Auth), Zugang nur für Einträge in `team_members` (Rollen `admin`, `chatter`)
+- **Dashboard**: neue Subs, Rückkehrer, Umsatz, Sales (PPV), Ø Sale, Trinkgeld und Welcome-Antwortquote pro Creator; Verlauf pro Tag
+- **Neue Subs**: alle neuen Fans der letzten 24 h mit Welcome-Status
+  (beantwortet / gesehen, ignoriert / nicht gesehen / keine Welcome-Message), letzter Chatter und Button „Chat öffnen“
+- Abgleich: täglicher Vercel-Cron, Button „Jetzt aktualisieren“ und Live-Webhooks von OnlyMonsters
+
+## Wie der Welcome-Status entsteht
+
+`GET /api/v0/accounts/{om_account_id}/chats/{fan_id}/messages` liefert pro Nachricht
+`is_sent_by_me`, `is_new` und `sender.type`. Live geprüft am 03.12.2026:
+
+- eigene Nachricht mit `is_new: true` = Fan hat sie noch nicht gelesen (ein Haken)
+- `is_new: false` = gelesen (zwei Haken)
+- `sender.type: "am"` = Auto-Message (Welcome-Message)
+- jede Fan-Nachricht nach dem Abo = beantwortet
+
+Logik: `lib/welcome.ts`, Tests: `tests/welcome.test.ts`.
+
+## Einrichtung
+
+Supabase läuft im Projekt des To-Do-Tools mit (Free-Plan erlaubt nur 2 Projekte).
+Die Tabellennamen kollidieren nicht mit dem To-Do-Tool.
+
+1. **Supabase (To-Do-Projekt)** → SQL Editor → Inhalt von `supabase/migrations/001_initial_schema.sql` ausführen.
+2. Team eintragen (gleiche E-Mails wie im To-Do-Tool, dann funktioniert derselbe Login):
+   ```sql
+   insert into team_members (email, name, role) values
+     ('tan@…', 'Tan', 'admin'),
+     ('chatter1@…', 'Chatter 1', 'chatter');
+   ```
+3. **Supabase → Authentication → URL Configuration**: die Vercel-Adresse dieses Tools
+   (z. B. `https://safari-backend-tool.vercel.app/auth/callback`) unter *Redirect URLs* ergänzen.
+   Die *Site URL* des To-Do-Tools nicht ändern.
+4. **Vercel** → neues Projekt aus `Gantrit/safari-backend-tool` → Environment Variables aus `.env.example`:
+   `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` (aus dem To-Do-Projekt),
+   `ONLYMONSTER_API_KEY`, `CRON_SECRET` (beliebiger langer Zufallswert), optional `APP_TIMEZONE`, `NEW_SUB_WINDOW_HOURS`.
+5. Deploy, einloggen, „Jetzt aktualisieren“ klicken.
+6. **OnlyMonsters → API → Webhooks**: URL `https://<vercel-adresse>/api/webhooks/onlymonster`,
+   Events `fans.subscription.new_subscriber` und `chat.message`. Das Secret wird nur einmal angezeigt:
+   als `ONLYMONSTER_WEBHOOK_SECRET` in Vercel eintragen und neu deployen.
+
+## Entwicklung
+
+```sh
+npm ci
+npm run typecheck && npm run lint && npm test && npm run build
+```
+
+Keys nie ins Repo schreiben; sie liegen nur in Vercel.
+
+## Grenzen
+
+- OnlyMonsters erlaubt 1 Chat-Abruf pro Sekunde und Creator. Ein Abgleich prüft deshalb höchstens
+  ca. 200 Sekunden lang; Rest wird beim nächsten Lauf geprüft (nie geprüfte Subs zuerst).
+- Vercel Hobby erlaubt nur einen täglichen Cron. Zwischen den Läufen halten Webhooks
+  „beantwortet“ aktuell; „gesehen“ kommt nur per Abgleich (Button oder Cron).
+- Umsatz = Summe der OnlyMonsters-Transaktionen (brutto laut OM, inkl. Abos, PPV, Trinkgeld).

@@ -1,0 +1,93 @@
+import { createHmac, timingSafeEqual } from 'node:crypto';
+import { NextResponse } from 'next/server';
+import { createAdminClient } from '@/lib/supabase/server';
+
+// OnlyMonsters-Webhooks (Einrichtung in OnlyMonsters unter API -> Webhooks).
+// Signatur laut Doku: hex(HMAC-SHA256(secret, `${x-om-webhook-timestamp}.${rawBody}`)).
+
+type Account = { account_id?: string; platform_account_id?: string | number; platform?: string };
+type Event =
+  | { type: 'fans.subscription.new_subscriber'; payload: { fan_id: string; fan_username: string | null; fan_custom_name: string | null; account: Account } }
+  | { type: 'chat.message'; payload: { account: Account; message: { fan_id: string; fan_username: string | null; fan_custom_name: string | null; from_id: string; created_at: string } } }
+  | { type: string; payload: Record<string, unknown> };
+
+function validSignature(secret: string, timestamp: string, raw: string, signature: string) {
+  const expected = createHmac('sha256', secret).update(`${timestamp}.${raw}`).digest('hex');
+  const a = Buffer.from(signature, 'utf8');
+  const b = Buffer.from(expected, 'utf8');
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+export async function POST(request: Request) {
+  const secret = process.env.ONLYMONSTER_WEBHOOK_SECRET;
+  if (!secret) return NextResponse.json({ error: 'Webhook nicht konfiguriert' }, { status: 503 });
+  const raw = await request.text();
+  const timestamp = request.headers.get('x-om-webhook-timestamp') ?? '';
+  const signature = request.headers.get('x-om-webhook-signature') ?? '';
+  if (!timestamp || !signature || !validSignature(secret, timestamp, raw, signature)) {
+    return NextResponse.json({ error: 'Ungültige Signatur' }, { status: 401 });
+  }
+
+  let event: Event;
+  try { event = JSON.parse(raw) as Event; } catch { return NextResponse.json({ error: 'Ungültiges JSON' }, { status: 400 }); }
+
+  const db = createAdminClient();
+  await db.from('webhook_events').insert({ type: event.type ?? 'unknown', payload: event });
+
+  const creatorFor = async (account: Account | undefined) => {
+    if (!account?.platform_account_id || !account.platform) return null;
+    const { data } = await db.from('creators').select('om_account_id')
+      .eq('platform', account.platform.toLowerCase())
+      .eq('platform_account_id', String(account.platform_account_id))
+      .maybeSingle();
+    return data?.om_account_id as number | undefined ?? null;
+  };
+  const saveFan = async (accountId: number, fanId: string, username: string | null, customName: string | null) => {
+    if (!username && !customName) return;
+    await db.from('fans').upsert({
+      om_account_id: accountId, fan_id: fanId, username, custom_name: customName, updated_at: new Date().toISOString(),
+    }, { onConflict: 'om_account_id,fan_id' });
+  };
+
+  if (event.type === 'fans.subscription.new_subscriber') {
+    const p = (event as Extract<Event, { type: 'fans.subscription.new_subscriber' }>).payload;
+    const accountId = await creatorFor(p.account);
+    if (accountId) {
+      const now = new Date().toISOString();
+      await saveFan(accountId, String(p.fan_id), p.fan_username, p.fan_custom_name);
+      // Platzhalter, bis der nächste Sync den genauen Abo-Zeitpunkt von OnlyMonsters liefert.
+      await db.from('subscriptions').upsert({
+        om_account_id: accountId, fan_id: String(p.fan_id), subscribed_at: now, action: 'webhook', synced_at: now,
+      }, { onConflict: 'om_account_id,fan_id,subscribed_at' });
+      await db.from('welcome_status').upsert({
+        om_account_id: accountId, fan_id: String(p.fan_id), subscribed_at: now, status: 'no_message', checked_at: now,
+      }, { onConflict: 'om_account_id,fan_id' });
+    }
+  }
+
+  if (event.type === 'chat.message') {
+    const p = (event as Extract<Event, { type: 'chat.message' }>).payload;
+    const accountId = await creatorFor(p.account);
+    const m = p.message;
+    if (accountId && m?.fan_id) {
+      const fanId = String(m.fan_id);
+      await saveFan(accountId, fanId, m.fan_username, m.fan_custom_name);
+      const { data: status } = await db.from('welcome_status').select('status, subscribed_at, welcome_sent_at')
+        .eq('om_account_id', accountId).eq('fan_id', fanId).maybeSingle();
+      if (status && status.status !== 'replied' && Date.parse(m.created_at) >= Date.parse(status.subscribed_at) - 120_000) {
+        const incoming = String(m.from_id) === fanId;
+        await db.from('welcome_status').update(incoming
+          ? { status: 'replied', first_fan_reply_at: m.created_at, checked_at: new Date().toISOString() }
+          : {
+            status: status.status === 'no_message' ? 'unseen' : status.status,
+            welcome_sent_at: status.welcome_sent_at ?? m.created_at,
+            last_outgoing_at: m.created_at,
+            checked_at: new Date().toISOString(),
+          })
+          .eq('om_account_id', accountId).eq('fan_id', fanId);
+      }
+    }
+  }
+
+  return NextResponse.json({ ok: true });
+}
