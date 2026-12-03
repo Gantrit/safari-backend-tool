@@ -148,8 +148,9 @@ export async function refreshWelcomeStatus(db: Db, hours = newSubWindowHours(), 
           checked_at: new Date().toISOString(),
         }, { onConflict: 'om_account_id,fan_id' }), 'Welcome-Status speichern');
         if (!named.has(`${accountId}:${s.fan_id}`)) {
-          const fan = await getFan(accountId, s.fan_id);
-          await check(db.from('bt_fans').upsert({
+          // Fan-Name ist nur Komfort: ein Fehler hier darf den Welcome-Status nicht als Fehler zählen.
+          const fan = await getFan(accountId, s.fan_id).catch(() => null);
+          if (fan) await check(db.from('bt_fans').upsert({
             om_account_id: accountId, fan_id: s.fan_id, username: fan.username ?? null, custom_name: fan.custom_name ?? null,
             updated_at: new Date().toISOString(),
           }, { onConflict: 'om_account_id,fan_id' }), 'Fan speichern');
