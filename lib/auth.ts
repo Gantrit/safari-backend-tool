@@ -8,7 +8,7 @@ export async function getTeamMember() {
   const { data: { user } } = await client.auth.getUser();
   if (!user?.email) return { error: 'Nicht angemeldet', status: 401 as const };
   const { data, error } = await client
-    .from('team_members')
+    .from('bt_team_members')
     .select('email, name, role, active')
     .eq('email', user.email.toLowerCase())
     .maybeSingle();

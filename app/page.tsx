@@ -27,10 +27,10 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const db = await createClient();
   const [creators, subs, txs, welcome, lastRun] = await Promise.all([
     loadCreators(db),
-    selectAll<Sub>((a, b) => db.from('subscriptions').select('om_account_id, fan_id, subscribed_at, action').gte('subscribed_at', since).order('subscribed_at').range(a, b)),
-    selectAll<Tx>((a, b) => db.from('transactions').select('om_account_id, amount, type, occurred_at').gte('occurred_at', since).order('occurred_at').range(a, b)),
-    selectAll<Welcome>((a, b) => db.from('welcome_status').select('om_account_id, status, subscribed_at').gte('subscribed_at', since).order('subscribed_at').range(a, b)),
-    db.from('sync_runs').select('finished_at, status').not('finished_at', 'is', null).order('finished_at', { ascending: false }).limit(1).maybeSingle(),
+    selectAll<Sub>((a, b) => db.from('bt_subscriptions').select('om_account_id, fan_id, subscribed_at, action').gte('subscribed_at', since).order('subscribed_at').range(a, b)),
+    selectAll<Tx>((a, b) => db.from('bt_transactions').select('om_account_id, amount, type, occurred_at').gte('occurred_at', since).order('occurred_at').range(a, b)),
+    selectAll<Welcome>((a, b) => db.from('bt_welcome_status').select('om_account_id, status, subscribed_at').gte('subscribed_at', since).order('subscribed_at').range(a, b)),
+    db.from('bt_sync_runs').select('finished_at, status').not('finished_at', 'is', null).order('finished_at', { ascending: false }).limit(1).maybeSingle(),
   ]);
 
   const inRange = (iso: string) => dayKey(iso) >= firstKey;

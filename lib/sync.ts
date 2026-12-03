@@ -29,7 +29,7 @@ async function check<T extends { error: { message: string } | null }>(promise: P
 export async function syncCreators(db: Db) {
   const accounts = await listAccounts();
   if (!accounts.length) throw new Error('OnlyMonsters lieferte keine Accounts');
-  await check(db.from('creators').upsert(accounts.map(a => ({
+  await check(db.from('bt_creators').upsert(accounts.map(a => ({
     om_account_id: a.id,
     platform: a.platform.toLowerCase(),
     platform_account_id: String(a.platform_account_id),
@@ -45,7 +45,7 @@ export async function syncCreators(db: Db) {
 export async function syncMembers(db: Db) {
   const members = await listMembers();
   if (members.length) {
-    await check(db.from('om_members').upsert(members.map(m => ({
+    await check(db.from('bt_om_members').upsert(members.map(m => ({
       id: m.id, name: m.name ?? null, custom_name: m.customName ?? null, updated_at: new Date().toISOString(),
     })), { onConflict: 'id' }), 'Mitarbeiter speichern');
   }
@@ -80,16 +80,16 @@ async function syncAccountRange(db: Db, account: OmAccount, start: string, end: 
       synced_at: new Date().toISOString(),
     }));
   for (let i = 0; i < subRows.length; i += 500) {
-    await check(db.from('subscriptions').upsert(subRows.slice(i, i + 500), { onConflict: 'om_account_id,fan_id,subscribed_at' }), 'Subs speichern');
+    await check(db.from('bt_subscriptions').upsert(subRows.slice(i, i + 500), { onConflict: 'om_account_id,fan_id,subscribed_at' }), 'Subs speichern');
   }
   // Webhook-Platzhalter durch die echten Abo-Zeilen ersetzen.
   const syncedFans = [...new Set(subRows.map(r => r.fan_id))];
   for (let i = 0; i < syncedFans.length; i += 200) {
-    await check(db.from('subscriptions').delete().eq('om_account_id', account.id).eq('action', 'webhook')
+    await check(db.from('bt_subscriptions').delete().eq('om_account_id', account.id).eq('action', 'webhook')
       .in('fan_id', syncedFans.slice(i, i + 200)), 'Platzhalter entfernen');
   }
   for (let i = 0; i < txRows.length; i += 500) {
-    await check(db.from('transactions').upsert(txRows.slice(i, i + 500), { onConflict: 'id' }), 'Transaktionen speichern');
+    await check(db.from('bt_transactions').upsert(txRows.slice(i, i + 500), { onConflict: 'id' }), 'Transaktionen speichern');
   }
   return { subscriptions: subRows.length, transactions: txRows.length };
 }
@@ -98,7 +98,7 @@ async function syncAccountRange(db: Db, account: OmAccount, start: string, end: 
 export async function refreshWelcomeStatus(db: Db, hours = newSubWindowHours(), budgetMs = 200_000) {
   const since = new Date(Date.now() - hours * 3600_000).toISOString();
   const { data: subs } = await check(
-    db.from('subscriptions').select('om_account_id, fan_id, subscribed_at').gte('subscribed_at', since).in('action', NEW_SUB_ACTIONS).order('subscribed_at', { ascending: false }),
+    db.from('bt_subscriptions').select('om_account_id, fan_id, subscribed_at').gte('subscribed_at', since).in('action', NEW_SUB_ACTIONS).order('subscribed_at', { ascending: false }),
     'Subs lesen',
   );
   const latest = new Map<string, { om_account_id: number; fan_id: string; subscribed_at: string }>();
@@ -107,13 +107,13 @@ export async function refreshWelcomeStatus(db: Db, hours = newSubWindowHours(), 
     if (!latest.has(key)) latest.set(key, s);
   }
   const { data: existing } = await check(
-    db.from('welcome_status').select('om_account_id, fan_id, subscribed_at, status, checked_at').gte('subscribed_at', since),
+    db.from('bt_welcome_status').select('om_account_id, fan_id, subscribed_at, status, checked_at').gte('subscribed_at', since),
     'Welcome-Status lesen',
   );
   const done = new Set((existing ?? [])
     .filter(e => e.status === 'replied')
     .map(e => `${e.om_account_id}:${e.fan_id}:${Date.parse(e.subscribed_at)}`));
-  const { data: knownFans } = await check(db.from('fans').select('om_account_id, fan_id, username'), 'Fans lesen');
+  const { data: knownFans } = await check(db.from('bt_fans').select('om_account_id, fan_id, username'), 'Fans lesen');
   const named = new Set((knownFans ?? []).filter(f => f.username).map(f => `${f.om_account_id}:${f.fan_id}`));
 
   // Nie geprüfte Subs zuerst, danach die am längsten nicht geprüften.
@@ -135,7 +135,7 @@ export async function refreshWelcomeStatus(db: Db, hours = newSubWindowHours(), 
       try {
         const messages = await getChatMessages(accountId, s.fan_id);
         const r = computeWelcomeStatus(s.subscribed_at, messages);
-        await check(db.from('welcome_status').upsert({
+        await check(db.from('bt_welcome_status').upsert({
           om_account_id: accountId,
           fan_id: s.fan_id,
           subscribed_at: s.subscribed_at,
@@ -149,7 +149,7 @@ export async function refreshWelcomeStatus(db: Db, hours = newSubWindowHours(), 
         }, { onConflict: 'om_account_id,fan_id' }), 'Welcome-Status speichern');
         if (!named.has(`${accountId}:${s.fan_id}`)) {
           const fan = await getFan(accountId, s.fan_id);
-          await check(db.from('fans').upsert({
+          await check(db.from('bt_fans').upsert({
             om_account_id: accountId, fan_id: s.fan_id, username: fan.username ?? null, custom_name: fan.custom_name ?? null,
             updated_at: new Date().toISOString(),
           }, { onConflict: 'om_account_id,fan_id' }), 'Fan speichern');
@@ -165,7 +165,7 @@ export async function refreshWelcomeStatus(db: Db, hours = newSubWindowHours(), 
 
 export async function runSync(kind: 'cron' | 'manual', days: number) {
   const db = createAdminClient();
-  const { data: run } = await db.from('sync_runs').insert({ kind }).select('id').single();
+  const { data: run } = await db.from('bt_sync_runs').insert({ kind }).select('id').single();
   const detail: Record<string, unknown> = {};
   const errors: string[] = [];
   try {
@@ -185,10 +185,10 @@ export async function runSync(kind: 'cron' | 'manual', days: number) {
     errors.push(...welcome.errors);
   } catch (e) {
     errors.push((e as Error).message);
-    if (run) await db.from('sync_runs').update({ finished_at: new Date().toISOString(), status: 'failed', detail: { ...detail, errors } }).eq('id', run.id);
+    if (run) await db.from('bt_sync_runs').update({ finished_at: new Date().toISOString(), status: 'failed', detail: { ...detail, errors } }).eq('id', run.id);
     throw e;
   }
   const status = errors.length ? 'partial' : 'success';
-  if (run) await db.from('sync_runs').update({ finished_at: new Date().toISOString(), status, detail: { ...detail, errors } }).eq('id', run.id);
+  if (run) await db.from('bt_sync_runs').update({ finished_at: new Date().toISOString(), status, detail: { ...detail, errors } }).eq('id', run.id);
   return { status, ...detail, errors };
 }

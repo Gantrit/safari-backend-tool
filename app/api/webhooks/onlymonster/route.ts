@@ -32,11 +32,11 @@ export async function POST(request: Request) {
   try { event = JSON.parse(raw) as Event; } catch { return NextResponse.json({ error: 'Ungültiges JSON' }, { status: 400 }); }
 
   const db = createAdminClient();
-  await db.from('webhook_events').insert({ type: event.type ?? 'unknown', payload: event });
+  await db.from('bt_webhook_events').insert({ type: event.type ?? 'unknown', payload: event });
 
   const creatorFor = async (account: Account | undefined) => {
     if (!account?.platform_account_id || !account.platform) return null;
-    const { data } = await db.from('creators').select('om_account_id')
+    const { data } = await db.from('bt_creators').select('om_account_id')
       .eq('platform', account.platform.toLowerCase())
       .eq('platform_account_id', String(account.platform_account_id))
       .maybeSingle();
@@ -44,7 +44,7 @@ export async function POST(request: Request) {
   };
   const saveFan = async (accountId: number, fanId: string, username: string | null, customName: string | null) => {
     if (!username && !customName) return;
-    await db.from('fans').upsert({
+    await db.from('bt_fans').upsert({
       om_account_id: accountId, fan_id: fanId, username, custom_name: customName, updated_at: new Date().toISOString(),
     }, { onConflict: 'om_account_id,fan_id' });
   };
@@ -56,10 +56,10 @@ export async function POST(request: Request) {
       const now = new Date().toISOString();
       await saveFan(accountId, String(p.fan_id), p.fan_username, p.fan_custom_name);
       // Platzhalter, bis der nächste Sync den genauen Abo-Zeitpunkt von OnlyMonsters liefert.
-      await db.from('subscriptions').upsert({
+      await db.from('bt_subscriptions').upsert({
         om_account_id: accountId, fan_id: String(p.fan_id), subscribed_at: now, action: 'webhook', synced_at: now,
       }, { onConflict: 'om_account_id,fan_id,subscribed_at' });
-      await db.from('welcome_status').upsert({
+      await db.from('bt_welcome_status').upsert({
         om_account_id: accountId, fan_id: String(p.fan_id), subscribed_at: now, status: 'no_message', checked_at: now,
       }, { onConflict: 'om_account_id,fan_id' });
     }
@@ -72,11 +72,11 @@ export async function POST(request: Request) {
     if (accountId && m?.fan_id) {
       const fanId = String(m.fan_id);
       await saveFan(accountId, fanId, m.fan_username, m.fan_custom_name);
-      const { data: status } = await db.from('welcome_status').select('status, subscribed_at, welcome_sent_at')
+      const { data: status } = await db.from('bt_welcome_status').select('status, subscribed_at, welcome_sent_at')
         .eq('om_account_id', accountId).eq('fan_id', fanId).maybeSingle();
       if (status && status.status !== 'replied' && Date.parse(m.created_at) >= Date.parse(status.subscribed_at) - 120_000) {
         const incoming = String(m.from_id) === fanId;
-        await db.from('welcome_status').update(incoming
+        await db.from('bt_welcome_status').update(incoming
           ? { status: 'replied', first_fan_reply_at: m.created_at, checked_at: new Date().toISOString() }
           : {
             status: status.status === 'no_message' ? 'unseen' : status.status,

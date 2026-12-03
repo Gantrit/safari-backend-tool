@@ -26,7 +26,7 @@ export default function LoginPage() {
       } else {
         const { error } = await supabase.auth.signInWithOtp({
           email: email.trim(),
-          options: { emailRedirectTo: `${window.location.origin}/auth/callback`, shouldCreateUser: false },
+          options: { emailRedirectTo: `${window.location.origin}/auth/callback`, shouldCreateUser: true },
         });
         if (error) throw error;
         setMessage('Login-Link verschickt. Schau in dein Postfach.');

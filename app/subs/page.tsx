@@ -35,13 +35,13 @@ export default async function NewSubs({ searchParams }: { searchParams: Promise<
   const db = await createClient();
   const [creators, subs, welcome, members] = await Promise.all([
     loadCreators(db),
-    selectAll<Sub>((a, b) => db.from('subscriptions').select('om_account_id, fan_id, subscribed_at, price_gross, type, action').gte('subscribed_at', since).in('action', NEW_SUB_ACTIONS).order('subscribed_at', { ascending: false }).range(a, b)),
-    selectAll<Welcome>((a, b) => db.from('welcome_status').select('*').gte('subscribed_at', new Date(Date.parse(since) - 3600_000).toISOString()).range(a, b)),
-    db.from('om_members').select('id, name, custom_name'),
+    selectAll<Sub>((a, b) => db.from('bt_subscriptions').select('om_account_id, fan_id, subscribed_at, price_gross, type, action').gte('subscribed_at', since).in('action', NEW_SUB_ACTIONS).order('subscribed_at', { ascending: false }).range(a, b)),
+    selectAll<Welcome>((a, b) => db.from('bt_welcome_status').select('*').gte('subscribed_at', new Date(Date.parse(since) - 3600_000).toISOString()).range(a, b)),
+    db.from('bt_om_members').select('id, name, custom_name'),
   ]);
   const fanIds = [...new Set(subs.map(s => s.fan_id))];
   const fans = fanIds.length
-    ? await selectAll<Fan>((a, b) => db.from('fans').select('om_account_id, fan_id, username, custom_name').in('fan_id', fanIds).range(a, b))
+    ? await selectAll<Fan>((a, b) => db.from('bt_fans').select('om_account_id, fan_id, username, custom_name').in('fan_id', fanIds).range(a, b))
     : [];
 
   const creatorById = new Map(creators.map(c => [c.om_account_id, c]));

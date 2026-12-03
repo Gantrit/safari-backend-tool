@@ -5,7 +5,7 @@ aus der OnlyMonsters-API; OnlyFans wird nie direkt angesprochen.
 
 ## MVP-Umfang
 
-- Login per E-Mail-Link oder Passwort (Supabase Auth), Zugang nur für Einträge in `team_members` (Rollen `admin`, `chatter`)
+- Login per E-Mail-Link oder Passwort (Supabase Auth), Zugang nur für Einträge in `bt_team_members` (Rollen `admin`, `chatter`)
 - **Dashboard**: neue Subs, Rückkehrer, Umsatz, Sales (PPV), Ø Sale, Trinkgeld und Welcome-Antwortquote pro Creator; Verlauf pro Tag
 - **Neue Subs**: alle neuen Fans der letzten 24 h mit Welcome-Status
   (beantwortet / gesehen, ignoriert / nicht gesehen / keine Welcome-Message), letzter Chatter und Button „Chat öffnen“
@@ -25,21 +25,22 @@ Logik: `lib/welcome.ts`, Tests: `tests/welcome.test.ts`.
 
 ## Einrichtung
 
-Supabase läuft im Projekt des To-Do-Tools mit (Free-Plan erlaubt nur 2 Projekte).
-Die Tabellennamen kollidieren nicht mit dem To-Do-Tool.
+Supabase läuft im Projekt des Social Trackers mit (Free-Plan erlaubt nur 2 aktive Projekte;
+das To-Do-Projekt ist pausiert). Alle Tabellen und Funktionen tragen das Präfix `bt_`.
 
-1. **Supabase (To-Do-Projekt)** → SQL Editor → Inhalt von `supabase/migrations/001_initial_schema.sql` ausführen.
-2. Team eintragen (gleiche E-Mails wie im To-Do-Tool, dann funktioniert derselbe Login):
+1. **Supabase (Social-Tracker-Projekt)** → SQL Editor → Inhalt von `supabase/migrations/001_initial_schema.sql` ausführen
+   (bereits eingespielt am 03.12.2026).
+2. Team eintragen (Admins aus dem Tracker sind schon drin):
    ```sql
-   insert into team_members (email, name, role) values
+   insert into bt_team_members (email, name, role) values
      ('tan@…', 'Tan', 'admin'),
      ('chatter1@…', 'Chatter 1', 'chatter');
    ```
 3. **Supabase → Authentication → URL Configuration**: die Vercel-Adresse dieses Tools
    (z. B. `https://safari-backend-tool.vercel.app/auth/callback`) unter *Redirect URLs* ergänzen.
-   Die *Site URL* des To-Do-Tools nicht ändern.
+   Die *Site URL* des Social Trackers nicht ändern.
 4. **Vercel** → neues Projekt aus `Gantrit/safari-backend-tool` → Environment Variables aus `.env.example`:
-   `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` (aus dem To-Do-Projekt),
+   `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` (aus dem Social-Tracker-Projekt),
    `ONLYMONSTER_API_KEY`, `CRON_SECRET` (beliebiger langer Zufallswert), optional `APP_TIMEZONE`, `NEW_SUB_WINDOW_HOURS`.
 5. Deploy, einloggen, „Jetzt aktualisieren“ klicken.
 6. **OnlyMonsters → API → Webhooks**: URL `https://<vercel-adresse>/api/webhooks/onlymonster`,
