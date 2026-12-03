@@ -1,0 +1,68 @@
+// Leitet den Welcome-Status eines neuen Subs aus den OnlyMonsters-Chatnachrichten ab.
+// Live geprüft (03.12.2026): bei eigenen Nachrichten bedeutet is_new=true "Fan hat noch nicht
+// gelesen" (ein Haken), is_new=false "gelesen" (zwei Haken). sender.type "am" = Auto-Message.
+// is_opened war in allen Stichproben false und wird nicht als Gelesen-Signal genutzt.
+
+export type OmMessage = {
+  id: number | string;
+  is_sent_by_me: boolean;
+  is_new?: boolean | null;
+  created_at: string;
+  sender?: { type?: string | null; user_id?: string | number | null } | null;
+};
+
+export type WelcomeStatus = 'replied' | 'seen' | 'unseen' | 'no_message';
+
+export type WelcomeResult = {
+  status: WelcomeStatus;
+  welcomeSentAt: string | null;
+  welcomeIsAuto: boolean | null;
+  firstFanReplyAt: string | null;
+  lastOutgoingAt: string | null;
+  lastChatterId: number | null;
+};
+
+// Nachrichten kurz vor dem Abo-Zeitstempel mitzählen (Uhren von OF und OM laufen nicht exakt gleich).
+const CLOCK_SKEW_MS = 2 * 60 * 1000;
+
+export function computeWelcomeStatus(subscribedAt: string, messages: OmMessage[]): WelcomeResult {
+  const since = Date.parse(subscribedAt) - CLOCK_SKEW_MS;
+  const relevant = messages
+    .filter(m => Number.isFinite(Date.parse(m.created_at)) && Date.parse(m.created_at) >= since)
+    .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
+
+  const outgoing = relevant.filter(m => m.is_sent_by_me);
+  const incoming = relevant.filter(m => !m.is_sent_by_me);
+
+  const welcome = outgoing.find(m => m.sender?.type === 'am') ?? outgoing[0] ?? null;
+  const lastOutgoing = outgoing.at(-1) ?? null;
+  const lastChatter = [...outgoing].reverse().find(m => m.sender?.type === 'chatter' && m.sender.user_id != null);
+  const chatterId = lastChatter ? Number(lastChatter.sender!.user_id) : null;
+
+  let status: WelcomeStatus;
+  if (incoming.length > 0) status = 'replied';
+  else if (outgoing.length === 0) status = 'no_message';
+  else if (outgoing.some(m => m.is_new === false)) status = 'seen';
+  else status = 'unseen';
+
+  return {
+    status,
+    welcomeSentAt: welcome?.created_at ?? null,
+    welcomeIsAuto: welcome ? welcome.sender?.type === 'am' : null,
+    firstFanReplyAt: incoming[0]?.created_at ?? null,
+    lastOutgoingAt: lastOutgoing?.created_at ?? null,
+    lastChatterId: chatterId !== null && Number.isFinite(chatterId) ? chatterId : null,
+  };
+}
+
+export const STATUS_LABEL: Record<WelcomeStatus, string> = {
+  replied: 'Beantwortet',
+  seen: 'Gesehen, keine Antwort',
+  unseen: 'Nicht gesehen',
+  no_message: 'Keine Welcome-Message',
+};
+
+export function chatUrl(platform: string, fanId: string) {
+  if (platform.toLowerCase() === 'onlyfans') return `https://onlyfans.com/my/chats/chat/${encodeURIComponent(fanId)}`;
+  return null;
+}
