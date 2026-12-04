@@ -1,0 +1,44 @@
+name: E2E click tests
+
+# Läuft nach jedem erfolgreichen Vercel-Deploy (nur Production) und per Hand.
+# Secrets in GitHub → Settings → Secrets and variables → Actions: E2E_EMAIL, E2E_PASSWORD (Test-Account).
+on:
+  deployment_status:
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: 'Target URL'
+        default: 'https://safari-backend-tool.vercel.app'
+      refresh:
+        description: 'Also click "Refresh now" (calls OnlyMonsters)'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    if: github.event_name == 'workflow_dispatch' || (github.event.deployment_status.state == 'success' && github.event.deployment_status.environment == 'Production')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      E2E_BASE_URL: ${{ github.event.inputs.base_url || github.event.deployment_status.environment_url }}
+      E2E_REFRESH: ${{ github.event.inputs.refresh == 'true' && '1' || '0' }}
+      E2E_EMAIL: ${{ secrets.E2E_EMAIL }}
+      E2E_PASSWORD: ${{ secrets.E2E_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run e2e
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: playwright-report
+          path: playwright-report/
+          retention-days: 14

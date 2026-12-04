@@ -8,3 +8,4 @@ Lies zuerst `README.md`. Plan und Entscheidungen: Claude-Doc „Safari Studios B
 - Daten schreibt nur die Service Role; Team liest per RLS (`bt_is_team_member()`).
 - Fehlende Daten als `—` zeigen, nie still als 0.
 - Nach Änderungen: `npm run typecheck && npm run lint && npm test && npm run build`.
+- UI-Änderungen: Klick-Tests in `e2e/` mitpflegen (`npm run e2e`, siehe README). Neue Buttons/Filter dort ergänzen.
