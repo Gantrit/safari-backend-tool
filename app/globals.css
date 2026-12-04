@@ -121,3 +121,9 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
   .overview .split { grid-column: 1 / -1; }
   .chart-grid { grid-template-columns: 1fr; }
 }
+
+.notes { margin-top: 4px; }
+.link-btn.small { font-size: 12px; font-weight: 600; }
+.note-list { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 6px; max-width: 360px; }
+.note-list li { background: var(--surface2); border-radius: 8px; padding: 6px 10px; font-size: 13px; white-space: pre-wrap; }
+.pill.small { font-size: 10px; padding: 1px 6px; }
