@@ -1,4 +1,4 @@
-import { requireMemberOrRedirect, SOCIAL_TRACKER_URL } from '@/components/app-shell';
+import { requirePage, SOCIAL_TRACKER_URL } from '@/components/app-shell';
 import { FilterLinks } from '@/components/filters';
 import { DateRangePicker } from '@/components/date-range';
 import { LineChart } from '@/components/charts';
@@ -26,7 +26,7 @@ const SOURCE_LABEL: Record<string, string> = { rocketapi: 'RocketAPI (Instagram)
 const firstLine = (s: string | null) => (s ?? '').split('\n')[0].replace(/https?:\/\/\S+/g, '').replace(/[\s@,]+$/, '').slice(0, 140);
 
 export default async function Traffic({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
-  const [, t, params] = await Promise.all([requireMemberOrRedirect(), getT(), searchParams]);
+  const [, t, params] = await Promise.all([requirePage('traffic'), getT(), searchParams]);
   const L = t.traffic;
   const now = requestTime();
   const range = resolveRange(params, now, APP_TZ, '30d');

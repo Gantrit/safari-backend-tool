@@ -48,6 +48,8 @@ export async function visit(page: Page, path: string) {
   const start = Date.now();
   await page.goto(path, { waitUntil: 'load' });
   await settled(page);
+  // Erst zählen, wenn die Seite statt des Lade-Skeletts da ist.
+  await expect(page.locator('main.content h1').first()).toBeVisible();
   const ms = Date.now() - start;
   note(`load ${path}`, ms);
   expect(ms, `${path} took too long`).toBeLessThan(MAX_LOAD_MS);

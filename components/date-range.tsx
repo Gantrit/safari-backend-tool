@@ -38,7 +38,7 @@ export function DateRangePicker({ base, params, range, fromDay, toDay, today, la
     </div>
     <span className="range-span muted small" title={t.berlin}>{fmtRangeSpan(lang, fromDay, toDay)}</span>
     {open && <div className="range-menu card" role="dialog" aria-label={t.customRange}>
-      <div className="range-list">
+      <div className="range-list" onClick={() => setOpen(false)}>
         {MORE_RANGES.map(k =>
           <NavLink key={k} href={href(k)} current={k === range} className="range-item">
             <span>{t.labels[k]}</span>

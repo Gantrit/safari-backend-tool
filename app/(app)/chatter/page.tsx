@@ -1,4 +1,4 @@
-import { requireMemberOrRedirect } from '@/components/app-shell';
+import { requirePage } from '@/components/app-shell';
 import { DateRangePicker } from '@/components/date-range';
 import { RefreshButton } from '@/components/refresh-button';
 import { LineChart } from '@/components/charts';
@@ -22,7 +22,7 @@ const n = (m: Record<string, number | null>, key: string) => Number(m[key] ?? 0)
 const revenueOf = (m: Record<string, number | null>) => n(m, 'sold_messages_price_sum') + n(m, 'sold_posts_price_sum') + n(m, 'tips_amount_sum');
 
 export default async function Chatter({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
-  const [, t, params] = await Promise.all([requireMemberOrRedirect(), getT(), searchParams]);
+  const [, t, params] = await Promise.all([requirePage('chatter'), getT(), searchParams]);
   const L = t.chatter;
   const now = requestTime();
   const range = resolveRange(params, now, APP_TZ, '7d');

@@ -36,7 +36,7 @@ const en = {
   nav: {
     main: 'Main navigation', backend: 'Backend', traffic: 'Traffic', overview: 'Overview', subs: 'New Subs',
     welcome: 'Welcome Messages', chatter: 'Chatters', social: 'Social Media', tracker: 'Social Tracker ↗',
-    phoneFarm: 'Phone Farm', soon: 'soon', phoneFarmHint: 'Phone Farm link coming soon',
+    phoneFarm: 'Phone Farm', soon: 'soon', phoneFarmHint: 'Phone Farm link coming soon', admin: 'Admin', settings: 'Settings',
   },
   range: {
     labels: {
@@ -75,10 +75,14 @@ const en = {
     perCreator: 'By creator',
     cols: { creator: 'Creator', subs: 'New subs', paid: 'Paid', free: 'Free', trial: 'Trial', first: 'First-time', firstReplied: 'First-time replied', returning: 'Returning', returningReplied: 'Returning replied' },
     fanList: 'Fan list', fanListHint: 'Open fans first. Click a filter to narrow it down.',
+    fanListSteps: { creator: '1 · Creator', group: '2 · New / returning', status: '3 · Status' },
+    openCount: (n: number) => `${n} open`, fanListShown: 'in list', creatorHead: (n: number, open: number) => `${n} new · ${open} open`,
+    copyLink: 'Copy chat link', copied: 'Copied', copyUser: 'Copy @username', openBrowser: 'Open in browser', openOm: 'Open in OnlyMonsters',
+    copyHint: 'Chat link copied. In OnlyMonsters open the creator, press Ctrl+L (Mac: ⌘+L) and paste.', copyFailed: 'Copy failed, select the link:',
     filters: { open: 'Open', unseen: 'Not seen', seen: 'Seen, ignored', replied: 'Replied', all: 'All' },
     fanCols: { fan: 'Fan', creator: 'Creator', subscribed: 'Subscribed', group: 'New / returning', sub: 'Subscription', welcome: 'Welcome message', lastChatter: 'Last chatter' },
     free: 'Free/Trial', pending: 'Not checked yet', replyAt: 'Reply', checked: 'checked', openChat: 'Open chat', noLink: 'no link', noRows: 'No subs for this filter.',
-    footnote: 'The fan list shows every new sub of the range, first-time and returning, so the filters add up to the numbers above. Returning fans usually get no auto welcome message; for them the tool checks whether they saw or answered any message from us since they subscribed again. “Seen” means OnlyFans shows two ticks on at least one of our messages since the sub. New subs are re-checked for 48 hours, later replies come via webhook. “Open chat” opens the fan chat on OnlyFans; in the OnlyMonsters browser app it lands in the creator session.',
+    footnote: 'The fan list shows every new sub of the range, first-time and returning, so the filters add up to the numbers above. Returning fans usually get no auto welcome message; for them the tool checks whether they saw or answered any message from us since they subscribed again. “Seen” means OnlyFans shows two ticks on at least one of our messages since the sub. New subs are re-checked for 48 hours, later replies come via webhook. “Copy chat link” copies the OnlyFans chat link: in the OnlyMonsters browser open the creator, press Ctrl+L (Mac: ⌘+L), paste, Enter. OnlyMonsters has no public link that opens a chat directly from outside.',
     fanFallback: (id: string) => `Fan ${id}`,
   },
   welcome: {
@@ -128,9 +132,38 @@ const en = {
   login: {
     welcome: 'Welcome back', linkIntro: 'You get a secure login link by email.', pwIntro: 'Sign in with your password.', method: 'Login method',
     emailLink: 'Email link', password: 'Password', email: 'Email', wait: 'Please wait…', signIn: 'Sign in', sendLink: 'Send login link',
-    linkSent: 'Login link sent. Check your inbox.', failed: 'Sign-in failed.',
+    linkSent: 'Login link sent. Check your inbox.', failed: 'Sign-in failed.', signingIn: 'Signing you in…', linkExpired: 'This link is invalid or expired. Send yourself a new login link.',
   },
-  denied: { title: 'No access', text: 'This email is not enabled for the team. Please contact Tan.' },
+  denied: { title: 'No access', text: 'This email is not enabled for the team. Please contact Tan.', page: 'You have no access to that page. Ask an admin to enable it under Settings.' },
+  settings: {
+    title: 'Settings', intro: 'Invite people, set their role and which pages they can open.',
+    team: 'Team', invite: 'Invite someone', email: 'Email', name: 'Name', role: 'Role', pages: 'Pages', status: 'Status',
+    roles: { admin: 'Admin', chatter: 'Chatter' } as Record<'admin' | 'chatter', string>,
+    roleHints: { admin: 'sees everything, manages the team', chatter: 'sees the pages ticked below' } as Record<'admin' | 'chatter', string>,
+    pageNames: { overview: 'Overview', subs: 'New Subs', welcome: 'Welcome Messages', chatter: 'Chatters', traffic: 'Traffic' } as Record<'overview' | 'subs' | 'welcome' | 'chatter' | 'traffic', string>,
+    allPages: 'all pages', defaultPages: 'default', sendInvite: 'Send invite', sending: 'Sending…', save: 'Save', saving: 'Saving…', saved: 'Saved',
+    active: 'Active', revoked: 'Access revoked', invited: 'Invited', you: 'you',
+    revoke: 'Revoke access', restore: 'Give access again', remove: 'Remove', confirmRemove: 'Remove for good?', yesRemove: 'Yes, remove', cancel: 'Cancel', edit: 'Edit',
+    resend: 'Send login link',
+    results: {
+      invited: (e: string) => `Invite sent to ${e}. The email comes from Supabase; the link signs them in here.`,
+      existing: (e: string) => `${e} is added. They already have an account (e.g. from the Social Tracker), so they got a login link instead of an invite.`,
+      linkSent: (e: string) => `Login link sent to ${e}.`,
+      added: (e: string) => `${e} is added, but the invite email failed. They can sign in on the login page with “Email link”.`,
+      reactivated: (e: string) => `${e} has access again.`,
+      already: 'This email is already in the team.', badEmail: 'Please enter a valid email.', badRole: 'Pick a role.',
+      self: 'You cannot change your own role, revoke or remove yourself.', last_admin: 'At least one active admin has to stay.',
+      not_found: 'This person is not in the team any more.', forbidden: 'Only admins can change the team.', failed: 'Saving failed:',
+      noPages: 'Tick at least one page.',
+    },
+    howTitle: 'How access works',
+    how: [
+      'Invite: the person gets an email from Supabase with a login link. Later they sign in on the login page with “Email link”.',
+      'Admin sees every page and this Settings tab. Chatter sees the ticked pages; Traffic stays off until you tick it.',
+      '“Revoke access” works right away: the next click shows “No access”. The login itself stays, it is shared with the Social Tracker.',
+    ],
+    cols: { person: 'Person', role: 'Role', pages: 'Pages', status: 'Status', actions: '' },
+  },
 };
 
 export type Dict = typeof en;
@@ -164,7 +197,7 @@ const de: Dict = {
   nav: {
     main: 'Hauptnavigation', backend: 'Backend', traffic: 'Traffic', overview: 'Overview', subs: 'Neue Subs',
     welcome: 'Welcome-Messages', chatter: 'Chatter', social: 'Social Media', tracker: 'Social Tracker ↗',
-    phoneFarm: 'Phone Farm', soon: 'bald', phoneFarmHint: 'Kopplung mit der Phone Farm folgt',
+    phoneFarm: 'Phone Farm', soon: 'bald', phoneFarmHint: 'Kopplung mit der Phone Farm folgt', admin: 'Admin', settings: 'Einstellungen',
   },
   range: {
     labels: {
@@ -203,10 +236,14 @@ const de: Dict = {
     perCreator: 'Pro Creator',
     cols: { creator: 'Creator', subs: 'Neue Subs', paid: 'Paid', free: 'Free', trial: 'Trial', first: 'Erst-Abos', firstReplied: 'Erst-Abos geantwortet', returning: 'Rückkehrer', returningReplied: 'Rückkehrer geantwortet' },
     fanList: 'Fan-Liste', fanListHint: 'Offene Fans zuerst. Mit dem Filter eingrenzen.',
+    fanListSteps: { creator: '1 · Creator', group: '2 · Neu / Rückkehrer', status: '3 · Status' },
+    openCount: (n: number) => `${n} offen`, fanListShown: 'in der Liste', creatorHead: (n: number, open: number) => `${n} neu · ${open} offen`,
+    copyLink: 'Chat-Link kopieren', copied: 'Kopiert', copyUser: '@Username kopieren', openBrowser: 'Im Browser öffnen', openOm: 'In OnlyMonsters öffnen',
+    copyHint: 'Chat-Link kopiert. In OnlyMonsters den Creator öffnen, Strg+L (Mac: ⌘+L) drücken und einfügen.', copyFailed: 'Kopieren ging nicht, Link markieren:',
     filters: { open: 'Offen', unseen: 'Nicht gesehen', seen: 'Gesehen, ignoriert', replied: 'Beantwortet', all: 'Alle' },
     fanCols: { fan: 'Fan', creator: 'Creator', subscribed: 'Abonniert', group: 'Neu / Rückkehrer', sub: 'Abo', welcome: 'Welcome-Message', lastChatter: 'Letzter Chatter' },
     free: 'Gratis/Trial', pending: 'Noch nicht geprüft', replyAt: 'Antwort', checked: 'geprüft', openChat: 'Chat öffnen', noLink: 'kein Link', noRows: 'Keine Subs für diesen Filter.',
-    footnote: 'Die Fan-Liste zeigt jedes neue Abo im Zeitraum, Erst-Abos und Rückkehrer, damit die Filter zu den Zahlen oben passen. Rückkehrer bekommen meist keine automatische Welcome-Message; bei ihnen prüft das Tool, ob sie seit dem erneuten Abo eine Nachricht von uns gesehen oder beantwortet haben. „Gesehen“ heißt: OnlyFans zeigt zwei Haken bei mindestens einer unserer Nachrichten seit dem Abo. Neue Abos werden 48 Stunden lang nachgeprüft, spätere Antworten kommen über den Webhook. „Chat öffnen“ öffnet den Fan-Chat auf OnlyFans; in der OnlyMonsters-Browser-App landet er in der Session des Creators.',
+    footnote: 'Die Fan-Liste zeigt jedes neue Abo im Zeitraum, Erst-Abos und Rückkehrer, damit die Filter zu den Zahlen oben passen. Rückkehrer bekommen meist keine automatische Welcome-Message; bei ihnen prüft das Tool, ob sie seit dem erneuten Abo eine Nachricht von uns gesehen oder beantwortet haben. „Gesehen“ heißt: OnlyFans zeigt zwei Haken bei mindestens einer unserer Nachrichten seit dem Abo. Neue Abos werden 48 Stunden lang nachgeprüft, spätere Antworten kommen über den Webhook. „Chat-Link kopieren“ kopiert den OnlyFans-Chat-Link: im OnlyMonsters-Browser den Creator öffnen, Strg+L (Mac: ⌘+L), einfügen, Enter. OnlyMonsters hat keinen öffentlichen Link, der einen Chat direkt von außen öffnet.',
     fanFallback: (id: string) => `Fan ${id}`,
   },
   welcome: {
@@ -256,9 +293,38 @@ const de: Dict = {
   login: {
     welcome: 'Willkommen zurück', linkIntro: 'Du bekommst einen sicheren Login-Link per E-Mail.', pwIntro: 'Melde dich mit deinem Passwort an.', method: 'Login-Methode',
     emailLink: 'E-Mail-Link', password: 'Passwort', email: 'E-Mail', wait: 'Bitte warten…', signIn: 'Anmelden', sendLink: 'Login-Link senden',
-    linkSent: 'Login-Link verschickt. Schau in dein Postfach.', failed: 'Anmeldung fehlgeschlagen.',
+    linkSent: 'Login-Link verschickt. Schau in dein Postfach.', failed: 'Anmeldung fehlgeschlagen.', signingIn: 'Anmeldung läuft…', linkExpired: 'Der Link ist ungültig oder abgelaufen. Fordere einen neuen Login-Link an.',
   },
-  denied: { title: 'Kein Zugang', text: 'Diese E-Mail ist nicht im Team freigeschaltet. Bitte wende dich an Tan.' },
+  denied: { title: 'Kein Zugang', text: 'Diese E-Mail ist nicht im Team freigeschaltet. Bitte wende dich an Tan.', page: 'Für diese Seite hast du keinen Zugang. Ein Admin kann sie unter Einstellungen freischalten.' },
+  settings: {
+    title: 'Einstellungen', intro: 'Leute einladen, Rolle festlegen und welche Seiten sie öffnen dürfen.',
+    team: 'Team', invite: 'Jemanden einladen', email: 'E-Mail', name: 'Name', role: 'Rolle', pages: 'Seiten', status: 'Status',
+    roles: { admin: 'Admin', chatter: 'Chatter' },
+    roleHints: { admin: 'sieht alles, verwaltet das Team', chatter: 'sieht die unten angehakten Seiten' },
+    pageNames: { overview: 'Overview', subs: 'Neue Subs', welcome: 'Welcome-Messages', chatter: 'Chatter', traffic: 'Traffic' },
+    allPages: 'alle Seiten', defaultPages: 'Standard', sendInvite: 'Einladung senden', sending: 'Sendet…', save: 'Speichern', saving: 'Speichert…', saved: 'Gespeichert',
+    active: 'Aktiv', revoked: 'Zugang entzogen', invited: 'Eingeladen', you: 'du',
+    revoke: 'Zugang entziehen', restore: 'Zugang wieder geben', remove: 'Entfernen', confirmRemove: 'Endgültig entfernen?', yesRemove: 'Ja, entfernen', cancel: 'Abbrechen', edit: 'Bearbeiten',
+    resend: 'Login-Link senden',
+    results: {
+      invited: (e: string) => `Einladung an ${e} verschickt. Die E-Mail kommt von Supabase; der Link meldet hier an.`,
+      existing: (e: string) => `${e} ist eingetragen. Es gibt schon ein Konto (z. B. vom Social Tracker), daher kam ein Login-Link statt einer Einladung.`,
+      linkSent: (e: string) => `Login-Link an ${e} verschickt.`,
+      added: (e: string) => `${e} ist eingetragen, aber die Einladungs-Mail ging nicht raus. Anmeldung auf der Login-Seite mit „E-Mail-Link“.`,
+      reactivated: (e: string) => `${e} hat wieder Zugang.`,
+      already: 'Diese E-Mail ist schon im Team.', badEmail: 'Bitte eine gültige E-Mail eingeben.', badRole: 'Bitte eine Rolle wählen.',
+      self: 'Die eigene Rolle ändern, sich selbst sperren oder entfernen geht nicht.', last_admin: 'Mindestens ein aktiver Admin muss bleiben.',
+      not_found: 'Diese Person ist nicht mehr im Team.', forbidden: 'Nur Admins dürfen das Team ändern.', failed: 'Speichern fehlgeschlagen:',
+      noPages: 'Mindestens eine Seite anhaken.',
+    },
+    howTitle: 'So funktioniert der Zugang',
+    how: [
+      'Einladen: Die Person bekommt eine E-Mail von Supabase mit Login-Link. Später meldet sie sich auf der Login-Seite mit „E-Mail-Link“ an.',
+      'Admin sieht alle Seiten und diesen Einstellungen-Tab. Chatter sieht die angehakten Seiten; Traffic bleibt aus, bis du es anhakst.',
+      '„Zugang entziehen“ wirkt sofort: beim nächsten Klick steht „Kein Zugang“. Das Login selbst bleibt, es wird mit dem Social Tracker geteilt.',
+    ],
+    cols: { person: 'Person', role: 'Rolle', pages: 'Seiten', status: 'Status', actions: '' },
+  },
 };
 
 export const DICTS: Record<Lang, Dict> = { en, de };

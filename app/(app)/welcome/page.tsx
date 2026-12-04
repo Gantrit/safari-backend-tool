@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { requireMemberOrRedirect } from '@/components/app-shell';
+import { requirePage } from '@/components/app-shell';
 import { FilterLinks } from '@/components/filters';
 import { hrefWith } from '@/lib/url';
 import { DateRangePicker } from '@/components/date-range';
@@ -22,7 +22,7 @@ type Sub = { om_account_id: number; fan_id: string; subscribed_at: string };
 type Welcome = { om_account_id: number; fan_id: string; status: string; subscribed_at: string };
 
 export default async function WelcomeTracking({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
-  const [, t, params] = await Promise.all([requireMemberOrRedirect(), getT(), searchParams]);
+  const [, t, params] = await Promise.all([requirePage('welcome'), getT(), searchParams]);
   const L = t.welcome;
   const now = requestTime();
   const range = resolveRange(params, now, APP_TZ, '7d');

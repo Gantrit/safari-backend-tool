@@ -1,7 +1,7 @@
 'use client';
 
 import { dict } from '@/lib/i18n';
-import { FormEvent, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 
@@ -14,6 +14,28 @@ export default function LoginPage() {
   const [mode, setMode] = useState<'link' | 'password'>('link');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
+
+  // Einladungs-Links liefern die Sitzung im Fragment (#access_token=…&refresh_token=…).
+  useEffect(() => {
+    const hash = new URLSearchParams(window.location.hash.slice(1));
+    const query = new URLSearchParams(window.location.search);
+    const access = hash.get('access_token');
+    const refresh = hash.get('refresh_token');
+    if (hash.get('error') || hash.get('error_description') || query.get('error')) {
+      window.history.replaceState(null, '', '/login');
+      setMessage(t.linkExpired);
+      return;
+    }
+    if (!access || !refresh) return;
+    window.history.replaceState(null, '', '/login');
+    setBusy(true);
+    setMessage(t.signingIn);
+    createClient().auth.setSession({ access_token: access, refresh_token: refresh }).then(({ error }) => {
+      if (error) { setMessage(t.linkExpired); setBusy(false); return; }
+      router.replace('/');
+      router.refresh();
+    });
+  }, [router]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();

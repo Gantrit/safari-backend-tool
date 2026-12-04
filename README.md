@@ -6,10 +6,18 @@ aus der OnlyMonsters-API; OnlyFans wird nie direkt angesprochen.
 ## MVP-Umfang
 
 - Login per E-Mail-Link oder Passwort (Supabase Auth), Zugang nur für Einträge in `bt_team_members` (Rollen `admin`, `chatter`)
+- **Settings** (nur Admin): Leute per E-Mail einladen, Rolle setzen, Seiten pro Person freischalten (Chatter-Standard: Overview, New Subs,
+  Welcome, Chatters; Traffic per Häkchen), Zugang entziehen/wiedergeben, entfernen. Regeln in `lib/access.ts`: niemand sperrt sich selbst,
+  mindestens ein aktiver Admin bleibt. Einladung = Supabase-Invite (Link landet über `/auth/callback` auf `/login`, das die Sitzung aus dem
+  `#access_token` setzt); hat die Person schon ein Konto (Social Tracker), bekommt sie stattdessen einen Login-Link. Auth-Konten werden nie gelöscht.
 - **Dashboard**: neue Subs, Rückkehrer, Umsatz, Sales (PPV), Ø Sale, Trinkgeld und Welcome-Antwortquote pro Creator; Verlauf pro Tag
 - **Neue Subs**: Aufschlüsselung Erst-Abos vs. Rückkehrer, je Gruppe beantwortet / nicht beantwortet (gesehen, nicht gesehen, keine Nachricht);
   Fan-Liste mit jedem neuen Abo des Zeitraums und Welcome-Status
-  (beantwortet / gesehen, ignoriert / nicht gesehen / keine Welcome-Message), letzter Chatter und Button „Chat öffnen“
+  (beantwortet / gesehen, ignoriert / nicht gesehen / keine Welcome-Message), letzter Chatter. Filter in drei Stufen: 1. Creator (`fc`),
+  2. Neu/Rückkehrer, 3. Status; ohne Creator-Filter nach Creator gruppiert. Button „Copy chat link“ kopiert den OnlyFans-Chat-Link
+  zum Einfügen im OnlyMonsters-Browser (Strg/⌘+L = „Open Location“); OnlyMonsters hat keinen öffentlichen Deep Link. Liefert OnlyMonsters
+  später ein Link-Format (z. B. über „Copy Chat Link“), in Vercel `OM_CHAT_URL_TEMPLATE` setzen (Platzhalter `{fan_id}`, `{om_account_id}`,
+  `{platform_account_id}`, `{username}`), dann öffnet der Button direkt.
 - Abgleich: täglicher Vercel-Cron, Button „Jetzt aktualisieren“ und Live-Webhooks von OnlyMonsters
 
 ## Zeiträume, Sprache, Geschwindigkeit
@@ -37,7 +45,7 @@ Logik: `lib/welcome.ts`, Tests: `tests/welcome.test.ts`.
 Supabase läuft im Projekt des Social Trackers mit (Free-Plan erlaubt nur 2 aktive Projekte;
 das To-Do-Projekt ist pausiert). Alle Tabellen und Funktionen tragen das Präfix `bt_`.
 
-1. **Supabase (Social-Tracker-Projekt)** → SQL Editor → die Dateien in `supabase/migrations/` der Reihe nach ausführen (001, 002, …). 001 und 002 sind seit 04.12.2026 eingespielt.
+1. **Supabase (Social-Tracker-Projekt)** → SQL Editor → die Dateien in `supabase/migrations/` der Reihe nach ausführen (001, 002, …). 001–003 sind seit 04.12.2026 eingespielt; 004 (Seitenrechte, Settings) vor dem Deploy einspielen.
    (bereits eingespielt am 03.12.2026).
 2. Team eintragen (Admins aus dem Tracker sind schon drin):
    ```sql
@@ -77,8 +85,14 @@ Skriptfehlern, 5xx-Antworten, `NaN`/`undefined` im Inhalt oder zu langsamen Seit
 - Ohne Zugangsdaten laufen nur die öffentlichen Tests (Login-Seite, Weiterleitung, `/api/sync` gesperrt).
 - „Refresh now“ ruft OnlyMonsters ab und läuft nur mit `E2E_REFRESH=1`.
 
+- **Ohne Zugangsdaten, mit Testdaten:** `npm run e2e:mock` baut die App gegen `e2e/mock/server.mjs` (Ersatz für Supabase-Auth/-Tabellen und
+  OnlyMonsters-Notizen, erfundene Daten in `e2e/mock/seed.mjs`) und klickt alles durch, auch Settings (Einladen, Rechte, Zugang entziehen,
+  Chatter-Sicht). Läuft in GitHub Actions bei jedem Pull Request (`.github/workflows/e2e-mock.yml`). Ändernde Settings-Tests laufen nur hier,
+  nie gegen die Live-Seite.
+
 ```sh
 npx playwright install chromium     # einmalig
+npm run e2e:mock                    # alles mit Testdaten, ohne Secrets
 E2E_EMAIL=… E2E_PASSWORD=… npm run e2e                 # gegen die Live-Seite
 E2E_BASE_URL=https://<preview>.vercel.app npm run e2e  # anderes Ziel
 npm run build && E2E_LOCAL=1 npm run e2e               # lokaler Build
