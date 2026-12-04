@@ -10,6 +10,7 @@ test('paid when the fan paid anything, also with a discount promo', () => {
 test('trial when a promo made the sub free', () => {
   assert.equal(classifySub({ price_gross: 0, type: 'promo', action: 'subscribe' }), 'trial');
   assert.equal(classifySub({ price_gross: 0, type: 'promo', action: 'return' }), 'trial');
+  assert.equal(classifySub({ price_gross: 0, type: 'personal_trial', action: 'subscribe' }), 'trial');
 });
 
 test('free when the account itself is free', () => {
