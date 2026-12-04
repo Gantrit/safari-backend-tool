@@ -148,3 +148,17 @@ export async function listAutoMessageCampaigns(omAccountId: number) {
   }
   return items;
 }
+
+export type OmUserMetrics = { user_id: number; creator_ids?: number[] | null } & Record<string, unknown>;
+
+// Kennzahlen pro Mitarbeiter (Chatter) im Zeitraum from–to.
+export async function listUserMetrics(from: string, to: string) {
+  const items: OmUserMetrics[] = [];
+  for (let offset = 0; offset < 5000; offset += 100) {
+    const data = await omGet<{ items?: OmUserMetrics[] }>('/api/v0/users/metrics', { from, to, limit: 100, offset });
+    const page = data.items ?? [];
+    items.push(...page);
+    if (page.length < 100) break;
+  }
+  return items;
+}
