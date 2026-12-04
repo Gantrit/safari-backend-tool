@@ -13,5 +13,5 @@ export default defineConfig([
       'react-hooks/preserve-manual-memoization': 'off',
     },
   },
-  globalIgnores(['.next/**', 'out/**', 'build/**', 'next-env.d.ts', 'references/**', 'tmp/**', 'docs/ui-reference/**']),
+  globalIgnores(['.next/**', 'out/**', 'build/**', 'next-env.d.ts', 'references/**', 'tmp/**', 'docs/ui-reference/**', 'playwright-report/**', 'test-results/**', '.claude/**', '.agents/**']),
 ]);

@@ -64,6 +64,33 @@ npm run typecheck && npm run lint && npm test && npm run build
 
 Keys nie ins Repo schreiben; sie liegen nur in Vercel.
 
+### Klick-Tests (Playwright)
+
+`e2e/` klickt durch alle Seiten, Creator-/Status-Filter, den Kalender (Schnellwahl, alle Zeiträume im Menü, eigener Zeitraum),
+Seitennavigation, Notizen, „Open chat“-Links, „Refresh now“ und Abmelden. Jeder Test scheitert bei Konsolenfehlern,
+Skriptfehlern, 5xx-Antworten, `NaN`/`undefined` im Inhalt oder zu langsamen Seiten (`E2E_MAX_LOAD_MS`, Standard 10 s;
+`E2E_MAX_NAV_MS` für Klicks, Standard 8 s). Ladezeiten stehen in der Ausgabe (⏱).
+
+- Test-Account: in Supabase → Authentication → *Add user* (E-Mail + Passwort, „Auto confirm“) anlegen und als `chatter` in `bt_team_members` eintragen.
+  Zugangsdaten nur als Umgebungsvariablen `E2E_EMAIL` / `E2E_PASSWORD` (lokal in der Shell, in GitHub als Actions-Secrets), nie im Repo.
+- Ohne Zugangsdaten laufen nur die öffentlichen Tests (Login-Seite, Weiterleitung, `/api/sync` gesperrt).
+- „Refresh now“ ruft OnlyMonsters ab und läuft nur mit `E2E_REFRESH=1`.
+
+```sh
+npx playwright install chromium     # einmalig
+E2E_EMAIL=… E2E_PASSWORD=… npm run e2e                 # gegen die Live-Seite
+E2E_BASE_URL=https://<preview>.vercel.app npm run e2e  # anderes Ziel
+npm run build && E2E_LOCAL=1 npm run e2e               # lokaler Build
+```
+
+GitHub Actions (`.github/workflows/e2e.yml`) startet die Tests nach jedem Production-Deploy und per Hand (Actions → *E2E click tests* → *Run workflow*);
+der Bericht liegt als Artefakt `playwright-report` am Lauf.
+
+### Agent-Skills
+
+`.claude/skills/` enthält ausgewählte Skills (Liste und Herkunft: `.claude/skills/THIRD_PARTY.md`), darunter `playwright-cli`
+für spontane Browser-Checks durch Claude.
+
 ## Grenzen
 
 - OnlyMonsters erlaubt 1 Chat-Abruf pro Sekunde und Creator. Ein Abgleich prüft deshalb höchstens
