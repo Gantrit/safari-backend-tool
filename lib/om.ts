@@ -162,3 +162,11 @@ export async function listUserMetrics(from: string, to: string) {
   }
   return items;
 }
+
+export type OmFanNote = { id: string; title: string | null; note: string; pinned: boolean; created_at: string; updated_at: string };
+
+// Notizen, die das Team in OnlyMonsters zu einem Fan angelegt hat (neueste zuerst).
+export function getFanNotes(omAccountId: number, fanId: string, limit = 20) {
+  return omGet<{ items?: OmFanNote[] }>(`/api/v0/accounts/${omAccountId}/fans/${encodeURIComponent(fanId)}/notes`, { limit })
+    .then(d => d.items ?? []);
+}

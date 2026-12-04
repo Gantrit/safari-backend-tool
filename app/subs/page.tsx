@@ -1,6 +1,7 @@
 import { AppShell, requireMemberOrRedirect } from '@/components/app-shell';
 import { FilterLinks } from '@/components/filters';
 import { RefreshButton } from '@/components/refresh-button';
+import { FanNotes } from '@/components/fan-notes';
 import { Ago, LocalTime } from '@/components/local-time';
 import { createClient } from '@/lib/supabase/server';
 import { creatorLabel, loadCreators, requestTime, selectAll } from '@/lib/data';
@@ -98,7 +99,7 @@ export default async function NewSubs({ searchParams }: { searchParams: Promise<
             const link = r.creator ? chatUrl(r.creator.platform, r.sub.fan_id) : null;
             const fanName = r.fan?.custom_name || r.fan?.username || `Fan ${r.sub.fan_id}`;
             return <tr key={`${r.sub.om_account_id}:${r.sub.fan_id}`}>
-              <td><strong>{fanName}</strong>{r.fan?.username && r.fan.username !== fanName && <div className="muted small">@{r.fan.username}</div>}</td>
+              <td><strong>{fanName}</strong>{r.fan?.username && r.fan.username !== fanName && <div className="muted small">@{r.fan.username}</div>}<FanNotes account={r.sub.om_account_id} fan={r.sub.fan_id} /></td>
               <td>{creatorLabel(r.creator)}</td>
               <td><Ago iso={r.sub.subscribed_at} now={now} /><div className="muted small"><LocalTime iso={r.sub.subscribed_at} withDate /></div></td>
               <td>{r.sub.price_gross === 0 ? 'Gratis/Trial' : r.sub.price_gross != null ? `$${r.sub.price_gross}` : '—'}{r.sub.type && <div className="muted small">{r.sub.type}</div>}</td>
