@@ -136,3 +136,20 @@ test('Refresh now updates the dashboard', async ({ page }) => {
   console.log(`  ⏱  ${'refresh (OnlyMonsters sync)'.padEnd(48)} ${String(ms).padStart(6)} ms`);
   await settled(page);
 });
+
+test('calendar quick bar is Today, Yesterday, 7 days, More', async ({ page }) => {
+  await visit(page, '/subs');
+  const labels = (await rangeBox(page).locator('.segmented > a, .segmented > button').allInnerTexts()).map(s => s.replace('▾', '').trim());
+  expect(labels).toEqual(['Today', 'Yesterday', '7 days', 'More']);
+});
+
+test('New Subs: breakdown and fan list add up', async ({ page }) => {
+  await visit(page, '/subs?range=7d&status=all');
+  const total = Number((await main(page).locator('.breakdown-total strong').innerText()).replace(/\D/g, ''));
+  const groups = await main(page).locator('.group-head .big').allInnerTexts();
+  expect(groups).toHaveLength(2);
+  expect(groups.reduce((s, g) => s + Number(g.replace(/\D/g, '')), 0), 'first-time + returning = new subs').toBe(total);
+  const allFilter = main(page).locator('.filters a', { hasText: /^All new subs \d+/ });
+  expect(Number((await allFilter.innerText()).replace(/\D/g, ''))).toBe(total);
+  if (total <= 300) await expect(main(page).locator('details tbody tr')).toHaveCount(total);
+});

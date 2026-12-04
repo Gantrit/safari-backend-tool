@@ -7,13 +7,14 @@ aus der OnlyMonsters-API; OnlyFans wird nie direkt angesprochen.
 
 - Login per E-Mail-Link oder Passwort (Supabase Auth), Zugang nur für Einträge in `bt_team_members` (Rollen `admin`, `chatter`)
 - **Dashboard**: neue Subs, Rückkehrer, Umsatz, Sales (PPV), Ø Sale, Trinkgeld und Welcome-Antwortquote pro Creator; Verlauf pro Tag
-- **Neue Subs**: alle neuen Fans der letzten 24 h mit Welcome-Status
+- **Neue Subs**: Aufschlüsselung Erst-Abos vs. Rückkehrer, je Gruppe beantwortet / nicht beantwortet (gesehen, nicht gesehen, keine Nachricht);
+  Fan-Liste mit jedem neuen Abo des Zeitraums und Welcome-Status
   (beantwortet / gesehen, ignoriert / nicht gesehen / keine Welcome-Message), letzter Chatter und Button „Chat öffnen“
 - Abgleich: täglicher Vercel-Cron, Button „Jetzt aktualisieren“ und Live-Webhooks von OnlyMonsters
 
 ## Zeiträume, Sprache, Geschwindigkeit
 
-- Zeiträume (`lib/range.ts`): Today, Yesterday, 7/30 days, This/Last week (Mo–So), This/Last month, All time, eigener Zeitraum.
+- Zeiträume (`lib/range.ts`): Schnellleiste Today, Yesterday, 7 days; im Menü „More“ 30 days, This/Last week (Mo–So), This/Last month, All time, eigener Zeitraum.
   Tagesgrenze immer 0 Uhr Europe/Berlin. URL-Parameter `range`, bei eigenem Zeitraum `from`/`to` (YYYY-MM-DD).
 - Sprache: Englisch ist Standard, Deutsch liegt in `lib/i18n.ts`. Umschalten per Cookie `lang=de` (Button folgt).
 - Speed: Funktionen laufen in `dub1` (Dublin, neben Supabase eu-west-1), Login-Prüfung per `getClaims`,

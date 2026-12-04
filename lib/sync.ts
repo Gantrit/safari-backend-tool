@@ -12,9 +12,9 @@ const num = (value: unknown) => {
   return Number.isFinite(parsed) ? parsed : null;
 };
 
-// OnlyMonsters: action 'subscribe' = neuer Fan, 'return' = Rückkehrer (bekommt keine Welcome-Message).
-// 'webhook' = Platzhalter aus dem new_subscriber-Webhook.
-export const NEW_SUB_ACTIONS = ['subscribe', 'webhook'];
+// OnlyMonsters: action 'subscribe' = neuer Fan, 'return' = Rückkehrer, 'webhook' = Platzhalter aus dem
+// new_subscriber-Webhook. Auch Rückkehrer werden geprüft (gesehen / beantwortet seit dem erneuten Abo).
+export const NEW_SUB_ACTIONS = ['subscribe', 'return', 'webhook'];
 
 export function newSubWindowHours() {
   const value = Number(process.env.NEW_SUB_WINDOW_HOURS);

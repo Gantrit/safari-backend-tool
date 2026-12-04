@@ -19,7 +19,7 @@ export const dynamic = 'force-dynamic';
 
 type Sub = { om_account_id: number; fan_id: string; subscribed_at: string; action: string | null; type: string | null; price_gross: number | null };
 type Tx = { om_account_id: number; amount: number; type: string | null; occurred_at: string };
-type Welcome = { om_account_id: number; status: string; subscribed_at: string };
+type Welcome = { om_account_id: number; fan_id: string; status: string; subscribed_at: string };
 
 const KIND_COLOR: Record<SubKind, string> = { paid: 'var(--blue)', free: 'var(--teal)', trial: 'var(--pink)' };
 const REV_COLOR = { subs: 'var(--pink)', messages: 'var(--violet)', tips: 'var(--teal)', other: 'var(--muted)' };
@@ -39,13 +39,13 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
 
   const db = await createClient();
   const byCreator = <Q,>(q: Q): Q => creatorFilter === null ? q : (q as unknown as { eq: (c: string, v: number) => Q }).eq('om_account_id', creatorFilter);
-  const [creators, subsRaw, txs, welcome, lastRun] = await Promise.all([
+  const [creators, subsRaw, txs, welcomeRaw, lastRun] = await Promise.all([
     loadCreators(db),
     selectAll<Sub>((a, b) => byCreator(db.from('bt_subscriptions').select('om_account_id, fan_id, subscribed_at, action, type, price_gross')
       .gte('subscribed_at', range.fromIso).lte('subscribed_at', range.toIso).neq('action', 'prolong').neq('action', 'webhook')).order('subscribed_at').range(a, b)),
     selectAll<Tx>((a, b) => byCreator(db.from('bt_transactions').select('om_account_id, amount, type, occurred_at')
       .gte('occurred_at', range.fromIso).lte('occurred_at', range.toIso)).order('occurred_at').range(a, b)),
-    selectAll<Welcome>((a, b) => byCreator(db.from('bt_welcome_status').select('om_account_id, status, subscribed_at')
+    selectAll<Welcome>((a, b) => byCreator(db.from('bt_welcome_status').select('om_account_id, fan_id, status, subscribed_at')
       .gte('subscribed_at', range.fromIso).lte('subscribed_at', range.toIso)).order('subscribed_at').range(a, b)),
     db.from('bt_sync_runs').select('finished_at, status').not('finished_at', 'is', null).order('finished_at', { ascending: false }).limit(1).maybeSingle(),
   ]);
@@ -64,6 +64,9 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     total: sum(txs),
   };
   const other = Math.max(0, revenue.total - revenue.subs - revenue.messages - revenue.tips);
+  // Welcome-Quote nur für Erst-Abos (Rückkehrer werden auch geprüft, zählen hier aber nicht mit).
+  const firstKeys = new Set(subs.filter(s => !isReturning(s)).map(s => `${s.om_account_id}:${s.fan_id}`));
+  const welcome = welcomeRaw.filter(w => firstKeys.has(`${w.om_account_id}:${w.fan_id}`));
   const replied = welcome.filter(w => w.status === 'replied').length;
 
   const perCreator = creators.filter(c => creatorFilter === null || c.om_account_id === creatorFilter).map(c => {

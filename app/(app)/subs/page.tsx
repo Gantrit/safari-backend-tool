@@ -5,13 +5,13 @@ import { DateRangePicker } from '@/components/date-range';
 import { RefreshButton } from '@/components/refresh-button';
 import { FanNotes } from '@/components/fan-notes';
 import { Ago, LocalTime } from '@/components/local-time';
-import { Funnel, LineChart } from '@/components/charts';
+import { LineChart } from '@/components/charts';
 import { createClient } from '@/lib/supabase/server';
 import { APP_TZ, creatorLabel, dayKey, loadCreators, pct, requestTime, selectAll, timeAxis } from '@/lib/data';
 import { resolveRange, rangeQuery } from '@/lib/range';
 import { getT } from '@/lib/i18n-server';
 import { fmtNum } from '@/lib/i18n';
-import { SUB_KINDS, SUB_KIND_LABEL, classifySub, isReturning, type SubKind } from '@/lib/subs';
+import { REPLY_STATUSES, SUB_GROUPS, SUB_KINDS, SUB_KIND_LABEL, breakdown, classifySub, isReturning, type GroupCounts, type ReplyStatus, type SubGroup, type SubKind } from '@/lib/subs';
 import { chatUrl, type WelcomeStatus } from '@/lib/welcome';
 
 export const dynamic = 'force-dynamic';
@@ -19,9 +19,11 @@ export const dynamic = 'force-dynamic';
 type Sub = { om_account_id: number; fan_id: string; subscribed_at: string; price_gross: number | null; type: string | null; action: string | null };
 type Welcome = { om_account_id: number; fan_id: string; subscribed_at: string; status: WelcomeStatus; first_fan_reply_at: string | null; last_chatter_id: number | null; checked_at: string };
 type Fan = { om_account_id: number; fan_id: string; username: string | null; custom_name: string | null };
-type Status = WelcomeStatus | 'pending';
+type Status = ReplyStatus;
 
 const FILTERS = ['open', 'unseen', 'seen', 'replied', 'all'] as const;
+const GROUP_FILTERS = ['all', 'first', 'returning'] as const;
+const STATUS_COLOR: Record<Status, string> = { replied: 'var(--green)', seen: 'var(--amber)', unseen: 'var(--red)', no_message: 'var(--blue)', pending: 'var(--muted)' };
 const ORDER: Record<Status, number> = { unseen: 0, seen: 1, no_message: 2, pending: 3, replied: 4 };
 const KIND_COLOR: Record<SubKind, string> = { paid: 'var(--blue)', free: 'var(--teal)', trial: 'var(--pink)' };
 const MAX_ROWS = 300;
@@ -33,6 +35,7 @@ export default async function NewSubs({ searchParams }: { searchParams: Promise<
   const range = resolveRange(params, now, APP_TZ);
   const filter = (FILTERS as readonly string[]).includes(params.status ?? '') ? params.status! : 'open';
   const creatorFilter = params.creator ? Number(params.creator) : null;
+  const groupFilter = (GROUP_FILTERS as readonly string[]).includes(params.group ?? '') ? params.group as (typeof GROUP_FILTERS)[number] : 'all';
 
   const db = await createClient();
   const byCreator = <Q,>(q: Q): Q => creatorFilter === null ? q : (q as unknown as { eq: (c: string, v: number) => Q }).eq('om_account_id', creatorFilter);
@@ -56,37 +59,32 @@ export default async function NewSubs({ searchParams }: { searchParams: Promise<
     return { status: w.status, w };
   };
 
-  const firstTime = subs.filter(s => !isReturning(s));
-  const enriched = firstTime.map(s => ({ s, ...statusOf(s), kind: classifySub(s) }));
-  const checked = enriched.filter(e => e.status !== 'pending');
-  const replied = checked.filter(e => e.status === 'replied');
+  const groupOf = (s: Sub): SubGroup => isReturning(s) ? 'returning' : 'first';
+  const enriched = subs.map(s => ({ s, ...statusOf(s), kind: classifySub(s), group: groupOf(s) }));
+  const split = breakdown(enriched, e => e.group, e => e.status);
+  const replied = enriched.filter(e => e.status === 'replied');
 
   const byKind = SUB_KINDS.map(k => {
-    const all = subs.filter(s => classifySub(s) === k);
-    const ft = enriched.filter(e => e.kind === k);
-    const ch = ft.filter(e => e.status !== 'pending');
-    return { k, all: all.length, checked: ch.length, replied: ch.filter(e => e.status === 'replied').length };
+    const c = breakdown(enriched.filter(e => e.kind === k), e => e.group, e => e.status).all;
+    return { k, all: c.total, checked: c.checked, replied: c.replied };
   });
 
   const { labels, series } = timeAxis(range, t);
   const perCreator = creators.filter(c => creatorFilter === null || c.om_account_id === creatorFilter).map(c => {
-    const list = subs.filter(s => s.om_account_id === c.om_account_id);
     const e = enriched.filter(x => x.s.om_account_id === c.om_account_id);
-    const ch = e.filter(x => x.status !== 'pending');
     return {
-      c, subs: list.length, returning: list.filter(isReturning).length,
-      kinds: Object.fromEntries(SUB_KINDS.map(k => [k, list.filter(s => classifySub(s) === k).length])) as Record<SubKind, number>,
-      checked: ch.length, replied: ch.filter(x => x.status === 'replied').length,
+      c, subs: e.length, ...breakdown(e, x => x.group, x => x.status),
+      kinds: Object.fromEntries(SUB_KINDS.map(k => [k, e.filter(x => x.kind === k).length])) as Record<SubKind, number>,
     };
   }).sort((a, b) => b.subs - a.subs);
 
-  // Fan-Liste: je Fan das jüngste Erst-Abo im Zeitraum
-  const latest = new Map<string, (typeof enriched)[number]>();
-  for (const e of enriched) if (!latest.has(`${e.s.om_account_id}:${e.s.fan_id}`)) latest.set(`${e.s.om_account_id}:${e.s.fan_id}`, e);
-  const counts = [...latest.values()].reduce<Record<string, number>>((acc, e) => {
+  // Fan-Liste: jedes neue Abo im Zeitraum (Erst-Abos und Rückkehrer); Zähler passen zu den Kennzahlen oben.
+  const inGroup = enriched.filter(e => groupFilter === 'all' || e.group === groupFilter);
+  const groupCounts = { all: split.all.total, first: split.first.total, returning: split.returning.total };
+  const counts = inGroup.reduce<Record<string, number>>((acc, e) => {
     acc[e.status] = (acc[e.status] ?? 0) + 1; acc.all = (acc.all ?? 0) + 1; if (e.status !== 'replied') acc.open = (acc.open ?? 0) + 1; return acc;
   }, {});
-  const listRows = [...latest.values()]
+  const listRows = inGroup
     .filter(e => filter === 'all' || (filter === 'open' && e.status !== 'replied') || e.status === filter)
     .sort((a, b) => ORDER[a.status] - ORDER[b.status] || Date.parse(b.s.subscribed_at) - Date.parse(a.s.subscribed_at));
   const shown = listRows.slice(0, MAX_ROWS);
@@ -98,7 +96,7 @@ export default async function NewSubs({ searchParams }: { searchParams: Promise<
   const creatorById = new Map(creators.map(c => [c.om_account_id, c]));
   const memberName = new Map((members.data ?? []).map(m => [Number(m.id), m.custom_name || m.name]));
 
-  const baseParams = { ...rangeQuery(range), creator: params.creator, status: params.status };
+  const baseParams = { ...rangeQuery(range), creator: params.creator, status: params.status, group: params.group };
 
   return <>
     <div className="page-head">
@@ -118,13 +116,14 @@ export default async function NewSubs({ searchParams }: { searchParams: Promise<
 
     <section className="two-col">
       <div className="card">
-        <h2>{L.funnelTitle}</h2>
-        <Funnel ofPrev={t.common.ofPrev} ofFirst={t.common.ofFirst} format={v => fmtNum(t.lang, v)} steps={[
-          { label: L.stepNew, hint: L.stepNewHint, value: subs.length, color: 'var(--accent)' },
-          { label: L.stepFirst, hint: L.stepFirstHint, value: firstTime.length, color: 'var(--blue)' },
-          { label: L.stepChecked, hint: L.stepCheckedHint, value: checked.length, color: 'var(--violet)' },
-          { label: L.stepReplied, hint: L.stepRepliedHint, value: replied.length, color: 'var(--green)' },
-        ]} />
+        <div className="chart-head">
+          <h2>{L.breakdownTitle}</h2>
+          <span className="breakdown-total"><strong>{fmtNum(t.lang, split.all.total)}</strong> {L.stepNew}</span>
+        </div>
+        <div className="breakdown">
+          {SUB_GROUPS.map(g => <GroupBox key={g} title={L.groups[g]} hint={L.groupHints[g]} c={split[g]} total={split.all.total} L={L} lang={t.lang} />)}
+        </div>
+        <p className="muted small">{L.breakdownHint}</p>
       </div>
       <div className="card">
         <h2>{L.byType}</h2>
@@ -134,6 +133,7 @@ export default async function NewSubs({ searchParams }: { searchParams: Promise<
           <span className="small">{x.replied} {L.replied} · <strong>{pct(x.replied, x.checked)}</strong> <span className="muted">{L.ofChecked}</span></span>
           <div className="meter"><i style={{ width: x.checked ? `${(x.replied / x.checked) * 100}%` : 0, background: KIND_COLOR[x.k] }} /></div>
           {x.checked === 0 && x.all > 0 && <span className="muted small">{L.notChecked}</span>}
+          {x.checked > 0 && x.checked < x.all && <span className="muted small">{x.all - x.checked} {L.notChecked}</span>}
         </div>)}</div>
         <p className="muted small" style={{ marginTop: 12 }}>{t.dash.paidHint}. Trial: {t.dash.trialHint}. Free: {t.dash.freeHint}.</p>
       </div>
@@ -157,21 +157,21 @@ export default async function NewSubs({ searchParams }: { searchParams: Promise<
       <h2>{L.perCreator}</h2>
       <div className="table-wrap"><table>
         <thead><tr><th>{L.cols.creator}</th><th className="num">{L.cols.subs}</th><th className="num">{L.cols.paid}</th><th className="num">{L.cols.free}</th>
-          <th className="num">{L.cols.trial}</th><th className="num">{L.cols.returning}</th><th className="num">{L.cols.replied}</th><th className="num">{L.cols.rate}</th></tr></thead>
+          <th className="num">{L.cols.trial}</th><th className="num">{L.cols.first}</th><th className="num">{L.cols.firstReplied}</th><th className="num">{L.cols.returning}</th><th className="num">{L.cols.returningReplied}</th></tr></thead>
         <tbody>{perCreator.map(r => <tr key={r.c.om_account_id}>
           <td><strong>{creatorLabel(r.c)}</strong></td>
           <td className="num"><strong>{r.subs}</strong></td>
           <td className="num">{r.kinds.paid}</td><td className="num">{r.kinds.free}</td><td className="num">{r.kinds.trial}</td>
-          <td className="num">{r.returning}</td>
-          <td className="num">{r.replied} <span className="muted small">/ {r.checked}</span></td>
-          <td className="num"><strong>{pct(r.replied, r.checked)}</strong></td>
+          {SUB_GROUPS.map(g => <GroupCells key={g} c={r[g]} />)}
         </tr>)}</tbody>
       </table></div>
     </section>
 
     <details className="card" open={!!params.status}>
-      <summary><h2>{L.fanList} <span className="muted small">· {counts.all ?? 0} · {L.filters.open} {counts.open ?? 0}</span></h2></summary>
+      <summary><h2>{L.fanList} <span className="muted small">· {split.all.total} · {L.filters.open} {split.all.total - split.all.replied}</span></h2></summary>
       <div className="filters">
+        <FilterLinks base="/subs" param="group" current={groupFilter === 'all' ? '' : groupFilter} params={baseParams}
+          options={GROUP_FILTERS.map(g => ({ value: g === 'all' ? '' : g, label: `${L.groupFilters[g]} ${groupCounts[g]}` }))} />
         <FilterLinks base="/subs" param="status" current={filter} params={baseParams}
           options={FILTERS.map(f => ({ value: f, label: `${L.filters[f]} ${counts[f] ?? 0}` }))} />
         <span className="muted small">{L.fanListHint}</span>
@@ -179,16 +179,17 @@ export default async function NewSubs({ searchParams }: { searchParams: Promise<
       {shown.length === 0
         ? <p className="muted">{L.noRows}</p>
         : <div className="table-wrap"><table>
-          <thead><tr><th>{L.fanCols.fan}</th><th>{L.fanCols.creator}</th><th>{L.fanCols.subscribed}</th><th>{L.fanCols.sub}</th><th>{L.fanCols.welcome}</th><th>{L.fanCols.lastChatter}</th><th></th></tr></thead>
-          <tbody>{shown.map(({ s, status, w }) => {
+          <thead><tr><th>{L.fanCols.fan}</th><th>{L.fanCols.creator}</th><th>{L.fanCols.subscribed}</th><th>{L.fanCols.group}</th><th>{L.fanCols.sub}</th><th>{L.fanCols.welcome}</th><th>{L.fanCols.lastChatter}</th><th></th></tr></thead>
+          <tbody>{shown.map(({ s, status, w, group }) => {
             const creator = creatorById.get(s.om_account_id);
             const link = creator ? chatUrl(creator.platform, s.fan_id) : null;
             const fan = fanByKey.get(`${s.om_account_id}:${s.fan_id}`);
             const fanName = fan?.custom_name || fan?.username || L.fanFallback(s.fan_id);
-            return <tr key={`${s.om_account_id}:${s.fan_id}`}>
+            return <tr key={`${s.om_account_id}:${s.fan_id}:${s.subscribed_at}`}>
               <td><strong>{fanName}</strong>{fan?.username && fan.username !== fanName && <div className="muted small">@{fan.username}</div>}<FanNotes account={s.om_account_id} fan={s.fan_id} lang={t.lang} /></td>
               <td>{creatorLabel(creator)}</td>
               <td><Ago iso={s.subscribed_at} now={now} lang={t.lang} /><div className="muted small"><LocalTime lang={t.lang} iso={s.subscribed_at} withDate /></div></td>
+              <td><span className={`pill group-${group}`}>{L.groupShort[group]}</span></td>
               <td>{s.price_gross === 0 ? L.free : s.price_gross != null ? `$${s.price_gross}` : '—'}{s.type && <div className="muted small">{s.type}</div>}</td>
               <td>
                 <span className={`pill ${status}`}>{status === 'pending' ? L.pending : t.status[status]}</span>
@@ -205,5 +206,37 @@ export default async function NewSubs({ searchParams }: { searchParams: Promise<
       {listRows.length > MAX_ROWS && <p className="muted small">{shown.length} / {listRows.length} · <a className="link" href={hrefWith('/subs', baseParams, { range: 'today', from: undefined, to: undefined })}>{t.range.labels.today}</a></p>}
       <p className="muted small">{L.footnote}</p>
     </details>
+  </>;
+}
+
+type SubsDict = Awaited<ReturnType<typeof getT>>['subs'];
+
+// Eine Gruppe (Erst-Abos oder Rückkehrer): Anteil, Balken nach Status und Zahlen beantwortet / nicht beantwortet.
+function GroupBox({ title, hint, c, total, L, lang }: { title: string; hint: string; c: GroupCounts; total: number; L: SubsDict; lang: 'en' | 'de' }) {
+  const line = (label: string, value: number, cls = '', of = c.checked) => <li className={cls}>
+    <span>{label}</span><strong>{fmtNum(lang, value)}</strong><span className="muted small">{pct(value, of)}</span>
+  </li>;
+  return <div className="group-box">
+    <div className="group-head">
+      <span className="muted small"><strong>{title}</strong> · {hint}</span>
+      <span><span className="big">{fmtNum(lang, c.total)}</span> <span className="muted small">{pct(c.total, total)} {L.ofNew}</span></span>
+    </div>
+    <div className="stack" aria-hidden>{REPLY_STATUSES.filter(st => c[st] > 0).map(st =>
+      <i key={st} style={{ flexGrow: c[st], background: STATUS_COLOR[st] }} title={`${L.statusLabels[st]}: ${c[st]}`} />)}</div>
+    <ul className="group-lines">
+      {line(L.statusLabels.replied, c.replied, 'replied')}
+      {line(L.notRepliedLabel, c.notReplied, 'not-replied')}
+      {line(L.statusLabels.seen, c.seen, 'sub')}
+      {line(L.statusLabels.unseen, c.unseen, 'sub')}
+      {line(L.statusLabels.no_message, c.no_message, 'sub')}
+      {c.pending > 0 && line(L.statusLabels.pending, c.pending, 'pending', c.total)}
+    </ul>
+  </div>;
+}
+
+function GroupCells({ c }: { c: GroupCounts }) {
+  return <>
+    <td className="num">{c.total}</td>
+    <td className="num">{c.replied} <span className="muted small">/ {c.checked}</span> <strong>{pct(c.replied, c.checked)}</strong></td>
   </>;
 }
