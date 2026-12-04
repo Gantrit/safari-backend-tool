@@ -23,6 +23,8 @@ async function clickAllFilters(page: Page, path: string) {
     const links = bars.nth(b).locator('a');
     const n = await links.count();
     for (let i = 0; i < n; i++) {
+      // Filter der Fan-Liste liegen in einem zugeklappten <details>: vorher aufklappen.
+      await page.evaluate(() => document.querySelectorAll('main details').forEach(d => { (d as HTMLDetailsElement).open = true; }));
       const link = bars.nth(b).locator('a').nth(i);
       const label = (await link.innerText()).trim();
       await clickAndWait(page, link, `${path} filter "${label}"`);
@@ -101,7 +103,8 @@ test('in-page links on Overview and Welcome work', async ({ page }) => {
   if (await welcomeLink.count()) await clickAndWait(page, welcomeLink.first(), 'overview → welcome');
 });
 
-test('New Subs: notes open and chat links point to OnlyMonsters', async ({ page }) => {
+test('New Subs: notes open, chat link is copied for OnlyMonsters', async ({ page, context, baseURL }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(baseURL!).origin });
   await visit(page, '/subs?range=7d&status=all');
   const notes = main(page).getByRole('button', { name: 'Notes', exact: true });
   if (await notes.count()) {
@@ -111,13 +114,77 @@ test('New Subs: notes open and chat links point to OnlyMonsters', async ({ page 
     await box.getByRole('button', { name: 'Hide notes' }).click();
     await expect(box.getByRole('button', { name: 'Notes', exact: true })).toBeVisible();
   } else {
-    test.info().annotations.push({ type: 'note', description: 'No subs in the last 7 days: notes not tested' });
+    test.info().annotations.push({ type: 'note', description: 'No subs in the last 7 days: notes and chat links not tested' });
+    return;
   }
-  const chats = main(page).getByRole('link', { name: 'Open chat' });
-  for (let i = 0; i < Math.min(await chats.count(), 5); i++) {
-    await expect(chats.nth(i)).toHaveAttribute('href', /^https:\/\//);
-    await expect(chats.nth(i)).toHaveAttribute('target', '_blank');
+  // Hauptbutton: Chat-Link kopieren (OnlyMonsters hat keinen Deep Link), daneben ↗ für den Browser.
+  const copy = main(page).getByRole('button', { name: 'Copy chat link' }).first();
+  await copy.click();
+  await expect(main(page).getByRole('button', { name: '✓ Copied' }).first()).toBeVisible();
+  await expect(main(page).getByRole('status').filter({ hasText: 'Ctrl+L' }).first()).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/^https:\/\/onlyfans\.com\/my\/chats\/chat\/\d+$/);
+  const users = main(page).getByRole('button', { name: 'Copy @username' });
+  if (await users.count()) {
+    await users.first().click();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/^@\S+$/);
   }
+  const external = main(page).getByRole('link', { name: 'Open in browser' });
+  for (let i = 0; i < Math.min(await external.count(), 5); i++) {
+    await expect(external.nth(i)).toHaveAttribute('href', /^https:\/\//);
+    await expect(external.nth(i)).toHaveAttribute('target', '_blank');
+  }
+});
+
+test('Overview → creator → New Subs fan list of that creator', async ({ page }) => {
+  await visit(page, '/?range=7d');
+  const rows = main(page).locator('tbody tr').filter({ has: page.locator('a[href^="/subs"]') });
+  const n = await rows.count();
+  test.skip(n === 0, 'no creators on Overview');
+  for (let i = 0; i < n; i++) {
+    await visit(page, '/?range=7d');
+    const row = main(page).locator('tbody tr').filter({ has: page.locator('a[href^="/subs"]') }).nth(i);
+    const name = (await row.locator('td').first().locator('strong').innerText()).trim();
+    const newSubs = Number((await row.locator('td').nth(1).innerText()).replace(/\D/g, ''));
+    const link = row.locator('a[href^="/subs"]');
+    await expect(link).toHaveAttribute('href', /creator=\d+.*status=open.*#fans$/);
+    await clickAndWait(page, link, `overview → subs of ${name}`);
+    const list = main(page).locator('details#fans');
+    await expect(list).toHaveAttribute('open', '');
+    // Nur dieser Creator in der Liste, Zähler „All new subs“ = Zahl auf der Overview.
+    const heads = list.locator('tr.creator-row');
+    if (await heads.count()) {
+      await expect(heads).toHaveCount(1);
+      await expect(heads.first()).toContainText(name);
+    }
+    const all = list.locator('.fan-step a', { hasText: /^All new subs \d+/ });
+    expect(Number((await all.innerText()).replace(/\D/g, '')), `${name}: list total = overview new subs`).toBe(newSubs);
+    await expect(list.locator('.fan-step a[aria-current="true"]', { hasText: /^Open \d+/ })).toHaveCount(1);
+  }
+});
+
+test('Fan list: creator first, then new/returning, then status', async ({ page }) => {
+  await visit(page, '/subs?range=7d&status=all');
+  const list = main(page).locator('details#fans');
+  await expect(list.locator('.step-label')).toHaveText(['1 · Creator', '2 · New / returning', '3 · Status']);
+  const creatorLinks = list.locator('.fan-step').first().locator('a');
+  const total = Number((await creatorLinks.first().innerText()).match(/\d+/)![0]);
+  const n = await creatorLinks.count();
+  let sum = 0;
+  for (let i = 1; i < n; i++) {
+    const link = list.locator('.fan-step').first().locator('a').nth(i);
+    const label = (await link.innerText()).trim();
+    const count = Number(label.match(/(\d+)/)![1]);
+    sum += count;
+    await clickAndWait(page, link, `fan list creator "${label}"`);
+    await expect(list.locator('.fan-step').first().locator('a').nth(i)).toHaveAttribute('aria-current', 'true');
+    // Filter bleiben beim Creator: Status „All“ zeigt genau dessen Subs.
+    if (count <= 300) await expect(list.locator('tr.fan-row')).toHaveCount(count);
+    await expect(list.locator('tr.creator-row')).toHaveCount(count ? 1 : 0);
+    // Statusfilter innerhalb des Creators addieren sich.
+    const st = async (re: RegExp) => Number((await list.locator('.fan-step').nth(2).locator('a', { hasText: re }).innerText()).replace(/\D/g, ''));
+    expect((await st(/^Open \d+/)) + (await st(/^Replied \d+/)), `${label}: open + replied = all`).toBe(await st(/^All \d+/));
+  }
+  expect(sum, 'creator chips add up to all creators').toBe(total);
 });
 
 // Holt echte Daten von OnlyMonsters; nur mit E2E_REFRESH=1, damit nicht jeder Lauf die API belastet.
@@ -139,6 +206,7 @@ test('Refresh now updates the dashboard', async ({ page }) => {
 
 test('calendar quick bar is Today, Yesterday, 7 days, More', async ({ page }) => {
   await visit(page, '/subs');
+  await expect(rangeBox(page).locator('.segmented > a')).toHaveCount(3);
   const labels = (await rangeBox(page).locator('.segmented > a, .segmented > button').allInnerTexts()).map(s => s.replace('▾', '').trim());
   expect(labels).toEqual(['Today', 'Yesterday', '7 days', 'More']);
 });
@@ -149,7 +217,7 @@ test('New Subs: breakdown and fan list add up', async ({ page }) => {
   const groups = await main(page).locator('.group-head .big').allInnerTexts();
   expect(groups).toHaveLength(2);
   expect(groups.reduce((s, g) => s + Number(g.replace(/\D/g, '')), 0), 'first-time + returning = new subs').toBe(total);
-  const allFilter = main(page).locator('.filters a', { hasText: /^All new subs \d+/ });
+  const allFilter = main(page).locator('.fan-step a', { hasText: /^All new subs \d+/ });
   expect(Number((await allFilter.innerText()).replace(/\D/g, ''))).toBe(total);
-  if (total <= 300) await expect(main(page).locator('details tbody tr')).toHaveCount(total);
+  if (total <= 300) await expect(main(page).locator('details tbody tr.fan-row')).toHaveCount(total);
 });

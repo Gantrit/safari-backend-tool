@@ -1,8 +1,11 @@
 import { redirect } from 'next/navigation';
 import { getTeamMember } from '@/lib/auth';
+import { PAGE_PATH, type PageKey } from '@/lib/access';
 import type { Dict } from '@/lib/i18n';
 import { SideNav } from '@/components/side-nav';
 import { PendingProvider } from '@/components/nav-pending';
+import { DeniedNotice } from '@/components/denied-notice';
+import { Suspense } from 'react';
 
 export async function requireMemberOrRedirect() {
   const member = await getTeamMember();
@@ -10,19 +13,32 @@ export async function requireMemberOrRedirect() {
   return member;
 }
 
+/** Wie requireMemberOrRedirect, prüft zusätzlich das Seitenrecht. Gesperrt → erste erlaubte Seite. */
+export async function requirePage(page: PageKey) {
+  const member = await requireMemberOrRedirect();
+  if (!member.pages.includes(page)) redirect(member.pages[0] ? `${PAGE_PATH[member.pages[0]]}?denied=${page}` : '/not-authorized');
+  return member;
+}
+
+export async function requireAdmin() {
+  const member = await requireMemberOrRedirect();
+  if (member.role !== 'admin') redirect(member.pages[0] ? `${PAGE_PATH[member.pages[0]]}?denied=settings` : '/not-authorized');
+  return member;
+}
+
 export const SOCIAL_TRACKER_URL = process.env.NEXT_PUBLIC_SOCIAL_TRACKER_URL || 'https://safari-social-tracker.vercel.app';
 
 // Seitennavigation wie bei CreatorHero: Bereich „Backend“ (OnlyMonsters) und „Traffic“ (Social Media, später Phone Farm).
 // Liegt im Layout, damit sie beim Seitenwechsel stehen bleibt und nur der Inhalt neu lädt.
-export function AppShell({ who, t, children }: { who: string; t: Dict; children: React.ReactNode }) {
+export function AppShell({ who, t, pages, isAdmin, children }: { who: string; t: Dict; pages: PageKey[]; isAdmin: boolean; children: React.ReactNode }) {
   return <div className="shell">
     <aside className="sidebar">
-      <SideNav t={t.nav} trackerUrl={SOCIAL_TRACKER_URL} />
+      <SideNav t={t.nav} trackerUrl={SOCIAL_TRACKER_URL} pages={pages} isAdmin={isAdmin} />
       <form action="/api/auth/signout" method="post" className="who">
         <span className="muted small">{who}</span>
         <button className="link-btn">{t.common.signOut}</button>
       </form>
     </aside>
-    <PendingProvider>{children}</PendingProvider>
+    <PendingProvider><Suspense fallback={null}><DeniedNotice text={t.denied.page} /></Suspense>{children}</PendingProvider>
   </div>;
 }

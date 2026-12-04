@@ -66,3 +66,17 @@ export function chatUrl(platform: string, fanId: string) {
   if (platform.toLowerCase() === 'onlyfans') return `https://onlyfans.com/my/chats/chat/${encodeURIComponent(fanId)}`;
   return null;
 }
+
+/**
+ * Optionaler Link in die OnlyMonsters-App (Umgebungsvariable OM_CHAT_URL_TEMPLATE), falls OnlyMonsters
+ * einen anbietet, z. B. aus „Copy Chat Link“. Platzhalter: {fan_id}, {om_account_id}, {platform_account_id}, {username}.
+ */
+export function omChatUrl(template: string | undefined, v: { fanId: string; omAccountId: number; platformAccountId: string; username: string | null }) {
+  if (!template) return null;
+  if (template.includes('{username}') && !v.username) return null;
+  return template
+    .replaceAll('{fan_id}', encodeURIComponent(v.fanId))
+    .replaceAll('{om_account_id}', String(v.omAccountId))
+    .replaceAll('{platform_account_id}', encodeURIComponent(v.platformAccountId))
+    .replaceAll('{username}', encodeURIComponent(v.username ?? ''));
+}

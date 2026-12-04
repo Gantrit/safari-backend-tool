@@ -38,3 +38,11 @@ test('chat link points to the OnlyFans chat', () => {
   assert.equal(chatUrl('onlyfans', '608148856'), 'https://onlyfans.com/my/chats/chat/608148856');
   assert.equal(chatUrl('fansly', '1'), null);
 });
+
+test('OnlyMonsters chat link template fills placeholders', async () => {
+  const { omChatUrl } = await import('../lib/welcome.ts');
+  const v = { fanId: '123', omAccountId: 7, platformAccountId: '999', username: 'bob' };
+  assert.equal(omChatUrl(undefined, v), null);
+  assert.equal(omChatUrl('https://om.example/chat/{om_account_id}/{fan_id}?u={username}', v), 'https://om.example/chat/7/123?u=bob');
+  assert.equal(omChatUrl('x/{username}', { ...v, username: null }), null);
+});

@@ -1,4 +1,4 @@
-import { requireMemberOrRedirect } from '@/components/app-shell';
+import { requirePage } from '@/components/app-shell';
 import { FilterLinks } from '@/components/filters';
 import { hrefWith } from '@/lib/url';
 import { DateRangePicker } from '@/components/date-range';
@@ -12,7 +12,9 @@ import { resolveRange, rangeQuery } from '@/lib/range';
 import { getT } from '@/lib/i18n-server';
 import { fmtNum } from '@/lib/i18n';
 import { REPLY_STATUSES, SUB_GROUPS, SUB_KINDS, SUB_KIND_LABEL, breakdown, classifySub, isReturning, type GroupCounts, type ReplyStatus, type SubGroup, type SubKind } from '@/lib/subs';
-import { chatUrl, type WelcomeStatus } from '@/lib/welcome';
+import { chatUrl, omChatUrl, type WelcomeStatus } from '@/lib/welcome';
+import { ChatActions } from '@/components/chat-actions';
+import { Fragment } from 'react';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,7 +31,7 @@ const KIND_COLOR: Record<SubKind, string> = { paid: 'var(--blue)', free: 'var(--
 const MAX_ROWS = 300;
 
 export default async function NewSubs({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
-  const [, t, params] = await Promise.all([requireMemberOrRedirect(), getT(), searchParams]);
+  const [, t, params] = await Promise.all([requirePage('subs'), getT(), searchParams]);
   const L = t.subs;
   const now = requestTime();
   const range = resolveRange(params, now, APP_TZ);
@@ -79,14 +81,31 @@ export default async function NewSubs({ searchParams }: { searchParams: Promise<
   }).sort((a, b) => b.subs - a.subs);
 
   // Fan-Liste: jedes neue Abo im Zeitraum (Erst-Abos und Rückkehrer); Zähler passen zu den Kennzahlen oben.
-  const inGroup = enriched.filter(e => groupFilter === 'all' || e.group === groupFilter);
-  const groupCounts = { all: split.all.total, first: split.first.total, returning: split.returning.total };
+  // Reihenfolge der Filter: 1. Creator (eigener Parameter fc, die obere Leiste bleibt unberührt), 2. Neu/Rückkehrer, 3. Status.
+  const listCreator = creatorFilter ?? (params.fc && Number.isFinite(Number(params.fc)) ? Number(params.fc) : null);
+  const isOpen = (e: { status: Status }) => e.status !== 'replied';
+  const creatorCounts = new Map<number, { total: number; open: number }>();
+  for (const e of enriched) {
+    const c = creatorCounts.get(e.s.om_account_id) ?? { total: 0, open: 0 };
+    c.total++; if (isOpen(e)) c.open++;
+    creatorCounts.set(e.s.om_account_id, c);
+  }
+  const creatorRank = new Map([...creatorCounts.entries()].sort((a, b) => b[1].total - a[1].total).map(([id], i) => [id, i]));
+  const inCreator = enriched.filter(e => listCreator === null || e.s.om_account_id === listCreator);
+  const inGroup = inCreator.filter(e => groupFilter === 'all' || e.group === groupFilter);
+  const groupCounts = {
+    all: inCreator.length,
+    first: inCreator.filter(e => e.group === 'first').length,
+    returning: inCreator.filter(e => e.group === 'returning').length,
+  };
   const counts = inGroup.reduce<Record<string, number>>((acc, e) => {
-    acc[e.status] = (acc[e.status] ?? 0) + 1; acc.all = (acc.all ?? 0) + 1; if (e.status !== 'replied') acc.open = (acc.open ?? 0) + 1; return acc;
+    acc[e.status] = (acc[e.status] ?? 0) + 1; acc.all = (acc.all ?? 0) + 1; if (isOpen(e)) acc.open = (acc.open ?? 0) + 1; return acc;
   }, {});
   const listRows = inGroup
     .filter(e => filter === 'all' || (filter === 'open' && e.status !== 'replied') || e.status === filter)
-    .sort((a, b) => ORDER[a.status] - ORDER[b.status] || Date.parse(b.s.subscribed_at) - Date.parse(a.s.subscribed_at));
+    .sort((a, b) => (listCreator === null ? (creatorRank.get(a.s.om_account_id) ?? 99) - (creatorRank.get(b.s.om_account_id) ?? 99) : 0)
+      || ORDER[a.status] - ORDER[b.status] || Date.parse(b.s.subscribed_at) - Date.parse(a.s.subscribed_at));
+  const rowsPerCreator = listRows.reduce((m, e) => m.set(e.s.om_account_id, (m.get(e.s.om_account_id) ?? 0) + 1), new Map<number, number>());
   const shown = listRows.slice(0, MAX_ROWS);
   const fanIds = [...new Set(shown.map(e => e.s.fan_id))];
   const fans = fanIds.length
@@ -96,7 +115,9 @@ export default async function NewSubs({ searchParams }: { searchParams: Promise<
   const creatorById = new Map(creators.map(c => [c.om_account_id, c]));
   const memberName = new Map((members.data ?? []).map(m => [Number(m.id), m.custom_name || m.name]));
 
-  const baseParams = { ...rangeQuery(range), creator: params.creator, status: params.status, group: params.group };
+  const baseParams = { ...rangeQuery(range), creator: params.creator, status: params.status, group: params.group, fc: params.fc };
+  const omTemplate = process.env.OM_CHAT_URL_TEMPLATE;
+  const listOpen = !!(params.status || params.fc || params.group);
 
   return <>
     <div className="page-head">
@@ -167,40 +188,63 @@ export default async function NewSubs({ searchParams }: { searchParams: Promise<
       </table></div>
     </section>
 
-    <details className="card" open={!!params.status}>
+    <details className="card" id="fans" open={listOpen}>
       <summary><h2>{L.fanList} <span className="muted small">· {split.all.total} · {L.filters.open} {split.all.total - split.all.replied}</span></h2></summary>
-      <div className="filters">
-        <FilterLinks base="/subs" param="group" current={groupFilter === 'all' ? '' : groupFilter} params={baseParams}
-          options={GROUP_FILTERS.map(g => ({ value: g === 'all' ? '' : g, label: `${L.groupFilters[g]} ${groupCounts[g]}` }))} />
-        <FilterLinks base="/subs" param="status" current={filter} params={baseParams}
-          options={FILTERS.map(f => ({ value: f, label: `${L.filters[f]} ${counts[f] ?? 0}` }))} />
-        <span className="muted small">{L.fanListHint}</span>
+      <div className="fan-steps">
+        {creatorFilter === null && <div className="fan-step">
+          <span className="step-label">{L.fanListSteps.creator}</span>
+          <FilterLinks base="/subs" param="fc" current={params.fc ?? ''} params={{ ...baseParams, status: filter }}
+            options={[
+              { value: '', label: `${t.common.allCreators} ${enriched.length}`, badge: L.openCount(enriched.filter(isOpen).length) },
+              ...creators.filter(c => creatorCounts.has(c.om_account_id) || String(c.om_account_id) === params.fc)
+                .sort((x, y) => (creatorRank.get(x.om_account_id) ?? 99) - (creatorRank.get(y.om_account_id) ?? 99))
+                .map(c => { const n = creatorCounts.get(c.om_account_id); return { value: String(c.om_account_id), label: `${creatorLabel(c)} ${n?.total ?? 0}`, badge: n?.open ? L.openCount(n.open) : undefined }; }),
+            ]} />
+        </div>}
+        <div className="fan-step">
+          <span className="step-label">{L.fanListSteps.group}</span>
+          <FilterLinks base="/subs" param="group" current={groupFilter === 'all' ? '' : groupFilter} params={{ ...baseParams, status: filter }}
+            options={GROUP_FILTERS.map(g => ({ value: g === 'all' ? '' : g, label: `${L.groupFilters[g]} ${groupCounts[g]}` }))} />
+        </div>
+        <div className="fan-step">
+          <span className="step-label">{L.fanListSteps.status}</span>
+          <FilterLinks base="/subs" param="status" current={filter} params={baseParams}
+            options={FILTERS.map(f => ({ value: f, label: `${L.filters[f]} ${counts[f] ?? 0}` }))} />
+          <span className="muted small">{L.fanListHint}</span>
+        </div>
       </div>
       {shown.length === 0
         ? <p className="muted">{L.noRows}</p>
-        : <div className="table-wrap"><table>
-          <thead><tr><th>{L.fanCols.fan}</th><th>{L.fanCols.creator}</th><th>{L.fanCols.subscribed}</th><th>{L.fanCols.group}</th><th>{L.fanCols.sub}</th><th>{L.fanCols.welcome}</th><th>{L.fanCols.lastChatter}</th><th></th></tr></thead>
-          <tbody>{shown.map(({ s, status, w, group }) => {
+        : <div className="table-wrap"><table className="fan-table">
+          <thead><tr><th>{L.fanCols.fan}</th><th>{L.fanCols.subscribed}</th><th>{L.fanCols.group}</th><th>{L.fanCols.sub}</th><th>{L.fanCols.welcome}</th><th>{L.fanCols.lastChatter}</th><th></th></tr></thead>
+          <tbody>{shown.map(({ s, status, w, group }, i) => {
             const creator = creatorById.get(s.om_account_id);
             const link = creator ? chatUrl(creator.platform, s.fan_id) : null;
             const fan = fanByKey.get(`${s.om_account_id}:${s.fan_id}`);
             const fanName = fan?.custom_name || fan?.username || L.fanFallback(s.fan_id);
-            return <tr key={`${s.om_account_id}:${s.fan_id}:${s.subscribed_at}`}>
-              <td><strong>{fanName}</strong>{fan?.username && fan.username !== fanName && <div className="muted small">@{fan.username}</div>}<FanNotes account={s.om_account_id} fan={s.fan_id} lang={t.lang} /></td>
-              <td>{creatorLabel(creator)}</td>
-              <td><Ago iso={s.subscribed_at} now={now} lang={t.lang} /><div className="muted small"><LocalTime lang={t.lang} iso={s.subscribed_at} withDate /></div></td>
-              <td><span className={`pill group-${group}`}>{L.groupShort[group]}</span></td>
-              <td>{s.price_gross === 0 ? L.free : s.price_gross != null ? `$${s.price_gross}` : '—'}{s.type && <div className="muted small">{s.type}</div>}</td>
-              <td>
-                <span className={`pill ${status}`}>{status === 'pending' ? L.pending : t.status[status]}</span>
-                {w?.first_fan_reply_at && <div className="muted small">{L.replyAt} <LocalTime lang={t.lang} iso={w.first_fan_reply_at} withDate /></div>}
-                {w && status !== 'replied' && <div className="muted small">{L.checked} <Ago iso={w.checked_at} now={now} lang={t.lang} /></div>}
-              </td>
-              <td>{w?.last_chatter_id ? memberName.get(w.last_chatter_id) ?? `#${w.last_chatter_id}` : <span className="muted">—</span>}</td>
-              <td>{link
-                ? <a className="btn primary small" href={link} target="_blank" rel="noopener noreferrer">{L.openChat}</a>
-                : <span className="muted small">{L.noLink}</span>}</td>
-            </tr>;
+            const newCreator = i === 0 || shown[i - 1].s.om_account_id !== s.om_account_id;
+            const cc = creatorCounts.get(s.om_account_id);
+            const omLink = creator && link ? omChatUrl(omTemplate, { fanId: s.fan_id, omAccountId: s.om_account_id, platformAccountId: creator.platform_account_id, username: fan?.username ?? null }) : null;
+            return <Fragment key={`${s.om_account_id}:${s.fan_id}:${s.subscribed_at}`}>
+              {newCreator && <tr className="creator-row" data-creator={s.om_account_id}><th colSpan={7}>
+                {creatorLabel(creator)}<span className="muted small">{rowsPerCreator.get(s.om_account_id) ?? 0} {L.fanListShown} · {L.creatorHead(cc?.total ?? 0, cc?.open ?? 0)}</span>
+              </th></tr>}
+              <tr className="fan-row">
+                <td><strong>{fanName}</strong>{fan?.username && fan.username !== fanName && <div className="muted small">@{fan.username}</div>}<FanNotes account={s.om_account_id} fan={s.fan_id} lang={t.lang} /></td>
+                <td><Ago iso={s.subscribed_at} now={now} lang={t.lang} /><div className="muted small"><LocalTime lang={t.lang} iso={s.subscribed_at} withDate /></div></td>
+                <td><span className={`pill group-${group}`}>{L.groupShort[group]}</span></td>
+                <td>{s.price_gross === 0 ? L.free : s.price_gross != null ? `$${s.price_gross}` : '—'}{s.type && <div className="muted small">{s.type}</div>}</td>
+                <td>
+                  <span className={`pill ${status}`}>{status === 'pending' ? L.pending : t.status[status]}</span>
+                  {w?.first_fan_reply_at && <div className="muted small">{L.replyAt} <LocalTime lang={t.lang} iso={w.first_fan_reply_at} withDate /></div>}
+                  {w && status !== 'replied' && <div className="muted small">{L.checked} <Ago iso={w.checked_at} now={now} lang={t.lang} /></div>}
+                </td>
+                <td>{w?.last_chatter_id ? memberName.get(w.last_chatter_id) ?? `#${w.last_chatter_id}` : <span className="muted">—</span>}</td>
+                <td>{link
+                  ? <ChatActions link={link} omLink={omLink} username={fan?.username ?? null} lang={t.lang} />
+                  : <span className="muted small">{L.noLink}</span>}</td>
+              </tr>
+            </Fragment>;
           })}</tbody>
         </table></div>}
       {listRows.length > MAX_ROWS && <p className="muted small">{shown.length} / {listRows.length} · <a className="link" href={hrefWith('/subs', baseParams, { range: 'today', from: undefined, to: undefined })}>{t.range.labels.today}</a></p>}

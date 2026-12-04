@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { requireMemberOrRedirect } from '@/components/app-shell';
+import { requirePage } from '@/components/app-shell';
 import { FilterLinks } from '@/components/filters';
 import { hrefWith } from '@/lib/url';
 import { DateRangePicker } from '@/components/date-range';
@@ -30,7 +30,7 @@ function greeting(now: number, t: Dict) {
 }
 
 export default async function Dashboard({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
-  const [member, t, params] = await Promise.all([requireMemberOrRedirect(), getT(), searchParams]);
+  const [member, t, params] = await Promise.all([requirePage('overview'), getT(), searchParams]);
   const now = requestTime();
   const range = resolveRange(params, now, APP_TZ);
   const creatorFilter = params.creator ? Number(params.creator) : null;
@@ -190,7 +190,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
           <td className="num">{r.sales}</td>
           <td className="num">{r.sales ? money(r.salesRevenue / r.sales) : '—'}</td>
           <td className="num">{money(r.tips)}</td>
-          <td><Link className="link" href={hrefWith('/subs', rangeQuery(range), { creator: String(r.creator.om_account_id) })}>{L.subsLink}</Link></td>
+          <td><Link className="link" href={`${hrefWith('/subs', rangeQuery(range), { creator: String(r.creator.om_account_id), status: 'open' })}#fans`}>{L.subsLink}</Link></td>
         </tr>)}</tbody>
       </table></div>
       <p className="muted small">{L.footnote(replied, welcome.length)}</p>
