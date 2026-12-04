@@ -6,22 +6,25 @@ export const requestTime = () => Date.now();
 
 export const APP_TZ = process.env.APP_TIMEZONE || 'Europe/Berlin';
 
-export function dayKey(iso: string | Date, tz = APP_TZ) {
+export function dayKey(iso: string | number | Date, tz = APP_TZ) {
   return new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso));
 }
 
-export function lastDays(count: number, tz = APP_TZ) {
-  const keys: string[] = [];
-  for (let i = count - 1; i >= 0; i--) keys.push(dayKey(new Date(Date.now() - i * 86400_000), tz));
-  return [...new Set(keys)];
-}
+import type { DateRange } from '@/lib/range';
+import { fmtShortDay, type Dict } from '@/lib/i18n';
 
-export type RangeKey = 'today' | '7d' | '30d';
-export const RANGE_DAYS: Record<RangeKey, number> = { today: 1, '7d': 7, '30d': 30 };
-export const RANGE_LABEL: Record<RangeKey, string> = { today: 'Heute', '7d': '7 Tage', '30d': '30 Tage' };
-
-export function parseRange(value: string | string[] | undefined): RangeKey {
-  return value === '7d' || value === '30d' ? value : 'today';
+// Zeitachse für Graphen: ein Tag = pro Stunde, sonst pro Tag.
+export function timeAxis(range: DateRange, t: Dict) {
+  const hourly = range.hourly;
+  const buckets: (string | number)[] = hourly ? Array.from({ length: 24 }, (_, h) => h) : range.days;
+  const labels = hourly ? buckets.map(h => t.common.oclock(h as number)) : range.days.map(d => fmtShortDay(t.lang, d));
+  const bucketOf = (iso: string) => hourly ? hourOf(iso) : dayKey(iso);
+  const series = <T,>(rows: T[], at: (r: T) => string, value: (r: T) => number = () => 1) => {
+    const map = new Map<string | number, number>();
+    for (const r of rows) { const b = bucketOf(at(r)); map.set(b, (map.get(b) ?? 0) + value(r)); }
+    return buckets.map(b => map.get(b) ?? 0);
+  };
+  return { labels, series, bucketOf };
 }
 
 // Supabase liefert höchstens 1000 Zeilen pro Abfrage; hier wird seitenweise geladen.
@@ -53,7 +56,6 @@ export const creatorLabel = (c: Pick<Creator, 'name' | 'username'> | undefined) 
 export function isSale(type: string | null) { return !!type && /^(payment for|post purchase|live stream)/i.test(type); }
 export function isTip(type: string | null) { return !!type && /^tip/i.test(type); }
 
-export const money = (value: number) => new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(value);
 export const pct = (part: number, whole: number) => (whole > 0 ? `${Math.round((part / whole) * 100)} %` : '—');
 
 export function hourOf(iso: string, tz = APP_TZ) {

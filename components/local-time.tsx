@@ -1,18 +1,21 @@
 'use client';
 
+import { dict, LOCALE, type Lang } from '@/lib/i18n';
+
 // Zeigt Zeitpunkte in der Zeitzone des jeweiligen Geräts (Chatter in Manila, Management in Berlin).
-export function LocalTime({ iso, withDate = false }: { iso: string | null; withDate?: boolean }) {
+export function LocalTime({ iso, withDate = false, lang = 'en' }: { iso: string | null; withDate?: boolean; lang?: Lang }) {
   if (!iso) return <span className="muted">—</span>;
   const date = new Date(iso);
-  const text = date.toLocaleString('de-DE', withDate
-    ? { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }
-    : { hour: '2-digit', minute: '2-digit' });
-  return <time dateTime={iso} title={date.toLocaleString('de-DE')} suppressHydrationWarning>{text}</time>;
+  const text = date.toLocaleString(LOCALE[lang], withDate
+    ? { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }
+    : { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  return <time dateTime={iso} title={date.toLocaleString(LOCALE[lang])} suppressHydrationWarning>{text}</time>;
 }
 
-export function Ago({ iso, now }: { iso: string | null; now: number }) {
+export function Ago({ iso, now, lang = 'en' }: { iso: string | null; now: number; lang?: Lang }) {
   if (!iso) return <span className="muted">—</span>;
+  const t = dict(lang).common;
   const minutes = Math.max(0, Math.round((now - Date.parse(iso)) / 60000));
-  const text = minutes < 60 ? `vor ${minutes} Min.` : minutes < 48 * 60 ? `vor ${Math.round(minutes / 60)} Std.` : `vor ${Math.round(minutes / 1440)} Tagen`;
-  return <span suppressHydrationWarning title={new Date(iso).toLocaleString('de-DE')}>{text}</span>;
+  const text = minutes < 60 ? t.agoMin(minutes) : minutes < 48 * 60 ? t.agoHours(Math.round(minutes / 60)) : t.agoDays(Math.round(minutes / 1440));
+  return <span suppressHydrationWarning title={new Date(iso).toLocaleString(LOCALE[lang])}>{text}</span>;
 }

@@ -18,7 +18,9 @@ export async function proxy(request: NextRequest) {
       },
     },
   });
-  const { data: { user } } = await supabase.auth.getUser();
+  // getClaims prüft das JWT lokal und frischt abgelaufene Sitzungen auf; spart die Rundreise von getUser.
+  const { data } = await supabase.auth.getClaims();
+  const user = data?.claims?.sub ? data.claims : null;
   const path = request.nextUrl.pathname;
   const isPublic = path.startsWith('/login') || path.startsWith('/auth/') || path.startsWith('/not-authorized') || path.startsWith('/api/');
   if (!user && !isPublic) {

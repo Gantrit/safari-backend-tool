@@ -1,10 +1,13 @@
-import { AppShell, requireMemberOrRedirect, SOCIAL_TRACKER_URL } from '@/components/app-shell';
+import { requireMemberOrRedirect, SOCIAL_TRACKER_URL } from '@/components/app-shell';
 import { FilterLinks } from '@/components/filters';
+import { DateRangePicker } from '@/components/date-range';
 import { LineChart } from '@/components/charts';
 import { LocalTime } from '@/components/local-time';
 import { createClient } from '@/lib/supabase/server';
-import { APP_TZ, dayKey, lastDays, money, pct, selectAll } from '@/lib/data';
-import { dayStartUtc } from '@/lib/time';
+import { APP_TZ, dayKey, pct, requestTime, selectAll } from '@/lib/data';
+import { resolveRange, rangeQuery } from '@/lib/range';
+import { getT } from '@/lib/i18n-server';
+import { fmtMoney, fmtNum, fmtShortDay } from '@/lib/i18n';
 import { followerHistory, preferredLinkRows, trackerSubCategory, type FollowerRow, type LinkClickRow } from '@/lib/traffic';
 
 export const dynamic = 'force-dynamic';
@@ -19,24 +22,25 @@ type Sub = { social_account_id: string | null; creator_id: string | null; subscr
 type OmLink = { external_id: string; name: string | null; clicks: number | null; subscribers: number | null; remote_active: boolean | null };
 type SyncRun = { source: string; status: string; finished_at: string | null; error: string | null };
 
-const RANGES = [{ value: '7', label: '7 Tage' }, { value: '30', label: '30 Tage' }, { value: '90', label: '90 Tage' }];
 const SOURCE_LABEL: Record<string, string> = { rocketapi: 'RocketAPI (Instagram)', socialview: 'SocialView', gaml: 'GAML (Link-Klicks)', onlymonster: 'OnlyMonsters (Tracking-Links)' };
-const fmt = (v: number | null | undefined) => v == null ? '—' : new Intl.NumberFormat('de-DE').format(v);
-const shortDay = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' });
 const firstLine = (s: string | null) => (s ?? '').split('\n')[0].replace(/https?:\/\/\S+/g, '').replace(/[\s@,]+$/, '').slice(0, 140);
 
 export default async function Traffic({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
-  const member = await requireMemberOrRedirect();
-  const params = await searchParams;
-  const range = RANGES.some(r => r.value === params.range) ? Number(params.range) : 30;
-  const days = lastDays(range);
-  const since = dayStartUtc(days[0], APP_TZ).toISOString();
+  const [, t, params] = await Promise.all([requireMemberOrRedirect(), getT(), searchParams]);
+  const L = t.traffic;
+  const now = requestTime();
+  const range = resolveRange(params, now, APP_TZ, '30d');
+  const days = range.days;
+  const since = range.fromIso;
+  const fmt = (v: number | null | undefined) => fmtNum(t.lang, v);
+  const money = (v: number) => fmtMoney(t.lang, v);
+  const shortDay = (d: string) => fmtShortDay(t.lang, d);
 
   const db = await createClient();
   const [accountsRes, clicks, subs, followers, linksRes, runsRes] = await Promise.all([
     db.from('social_accounts').select('id, platform, username, profile_url, active, onlymonster_link_id, onlymonster_link_active, creator:creators(id, name)').order('username'),
-    selectAll<LinkClickRow>((a, b) => db.from('link_clicks').select('account_id, occurred_at, source, page_views, clicks').gte('occurred_at', since).order('occurred_at').range(a, b)),
-    selectAll<Sub>((a, b) => db.from('subscriptions').select('social_account_id, creator_id, subscribed_at, total_spent, subscription_price, action:raw->subscription->>action').gte('subscribed_at', since).order('subscribed_at').range(a, b)),
+    selectAll<LinkClickRow>((a, b) => db.from('link_clicks').select('account_id, occurred_at, source, page_views, clicks').gte('occurred_at', since).lte('occurred_at', range.toIso).order('occurred_at').range(a, b)),
+    selectAll<Sub>((a, b) => db.from('subscriptions').select('social_account_id, creator_id, subscribed_at, total_spent, subscription_price, action:raw->subscription->>action').gte('subscribed_at', since).lte('subscribed_at', range.toIso).order('subscribed_at').range(a, b)),
     selectAll<FollowerRow>((a, b) => db.from('social_metric_snapshots').select('account_id, metric_date, followers, source').not('followers', 'is', null).order('metric_date').range(a, b)),
     db.from('onlymonster_tracking_links').select('external_id, name, clicks, subscribers, remote_active'),
     db.from('sync_runs').select('source, status, finished_at, error').order('started_at', { ascending: false }).limit(80),
@@ -91,61 +95,61 @@ export default async function Traffic({ searchParams }: { searchParams: Promise<
   }).filter(s => s.last);
   const latestFollowerDay = [...history.values()].map(h => h.at(-1)?.day ?? '').sort().at(-1) || null;
   const noAccess = allAccounts.length === 0 && !accountsRes.error;
-  const baseParams = { range: String(range), creator: creatorFilter ?? undefined };
+  const baseParams = { ...rangeQuery(range), creator: creatorFilter ?? undefined };
 
-  return <AppShell active="traffic" who={member.name || member.user.email || ''}>
+  return <>
     <div className="page-head">
       <div>
-        <h1>Social Media</h1>
-        <p className="muted small">Daten aus dem Social Tracker, Tage nach {APP_TZ}. Pflege der Accounts und Reel-Details im <a className="link" href={SOCIAL_TRACKER_URL} target="_blank" rel="noopener noreferrer">Social Tracker ↗</a>.</p>
+        <h1>{L.title}</h1>
+        <p className="muted small">{L.intro(APP_TZ)} <a className="link" href={SOCIAL_TRACKER_URL} target="_blank" rel="noopener noreferrer">Social Tracker ↗</a>.</p>
       </div>
       <div className="head-actions">
-        <FilterLinks base="/traffic" param="range" current={String(range)} params={baseParams} options={RANGES} />
+        <DateRangePicker base="/traffic" params={baseParams} range={range.key} fromDay={range.fromDay} toDay={range.toDay} today={dayKey(now)} lang={t.lang} />
       </div>
     </div>
     <div className="filters">
       <FilterLinks base="/traffic" param="creator" current={creatorFilter ?? ''} params={baseParams}
-        options={[{ value: '', label: 'Alle Creator' }, ...creators.map(([id, name]) => ({ value: id, label: name }))]} />
+        options={[{ value: '', label: t.common.allCreators }, ...creators.map(([id, name]) => ({ value: id, label: name }))]} />
     </div>
 
-    {accountsRes.error && <div className="card notice">Social-Tracker-Daten nicht lesbar: {accountsRes.error.message}</div>}
-    {noAccess && <div className="card notice">Keine Social-Accounts sichtbar. Der Social Tracker zeigt Daten nur für E-Mails auf seiner Team-Liste; deine E-Mail muss dort eingetragen sein.</div>}
+    {accountsRes.error && <div className="card notice">{L.readError} {accountsRes.error.message}</div>}
+    {noAccess && <div className="card notice">{L.noAccess}</div>}
 
     <section className="kpis">
-      <div className="kpi"><span>Link-Aufrufe</span><strong>{fmt(totals.opens)}</strong><small>Besuche der Link-Seite</small></div>
-      <div className="kpi"><span>Klicks zu OnlyFans</span><strong>{fmt(totals.clicks)}</strong><small>{totals.opens && totals.clicks != null ? `${pct(totals.clicks, totals.opens)} der Aufrufe` : 'aus GAML bzw. OnlyMonsters'}</small></div>
-      <div className="kpi"><span>Neue Subs über Links</span><strong>{totals.newSubs}</strong><small>{totals.returning} Rückkehrer · {totals.clicks ? `${pct(totals.newSubs, totals.clicks)} der Klicks` : '—'}</small></div>
-      <div className="kpi"><span>Umsatz dieser Fans</span><strong>{money(totals.spent)}</strong><small>bisher ausgegeben, laut OnlyMonsters</small></div>
+      <div className="kpi"><span>{L.opens}</span><strong>{fmt(totals.opens)}</strong><small>{L.opensHint}</small></div>
+      <div className="kpi"><span>{L.clicks}</span><strong>{fmt(totals.clicks)}</strong><small>{totals.opens && totals.clicks != null ? L.clicksOf(pct(totals.clicks, totals.opens)) : L.clicksSrc}</small></div>
+      <div className="kpi"><span>{L.subs}</span><strong>{totals.newSubs}</strong><small>{L.subsHint(totals.returning, totals.clicks ? pct(totals.newSubs, totals.clicks) : '—')}</small></div>
+      <div className="kpi"><span>{L.spent}</span><strong>{money(totals.spent)}</strong><small>{L.spentHint}</small></div>
     </section>
 
     <section className="chart-grid">
       <div className="card">
-        <div className="chart-head"><h2>Aufrufe und Klicks pro Tag</h2>
-          <div className="legend"><span><i style={{ background: 'var(--teal)' }} />Aufrufe</span><span><i style={{ background: 'var(--accent)' }} />Klicks</span></div></div>
+        <div className="chart-head"><h2>{L.opensClicks}</h2>
+          <div className="legend"><span><i style={{ background: 'var(--teal)' }} />{L.views}</span><span><i style={{ background: 'var(--accent)' }} />{L.clicksShort}</span></div></div>
         <LineChart labels={days.map(shortDay)} format={v => fmt(Math.round(v))}
-          series={[{ name: 'Aufrufe', color: 'var(--teal)', values: daily.map(d => d.opens) }, { name: 'Klicks', color: 'var(--accent)', values: daily.map(d => d.clicks) }]} />
+          series={[{ name: L.views, color: 'var(--teal)', values: daily.map(d => d.opens) }, { name: L.clicksShort, color: 'var(--accent)', values: daily.map(d => d.clicks) }]} />
       </div>
       <div className="card">
-        <div className="chart-head"><h2>Neue Subs über Tracking-Links</h2>
-          <div className="legend"><span><i style={{ background: 'var(--pink)' }} />Neue Subs</span></div></div>
+        <div className="chart-head"><h2>{L.subsChart}</h2>
+          <div className="legend"><span><i style={{ background: 'var(--pink)' }} />{L.newSubs}</span></div></div>
         <LineChart labels={days.map(shortDay)} format={v => fmt(Math.round(v))}
-          series={[{ name: 'Neue Subs', color: 'var(--pink)', values: daily.map(d => d.subs) }]} />
+          series={[{ name: L.newSubs, color: 'var(--pink)', values: daily.map(d => d.subs) }]} />
       </div>
     </section>
 
     <section className="card">
-      <h2>Pro Account</h2>
+      <h2>{L.perAccount}</h2>
       <div className="table-wrap"><table>
         <thead><tr>
-          <th>Account</th><th>Creator</th><th className="num">Follower</th><th className="num">Veränderung</th>
-          <th className="num">Aufrufe</th><th className="num">Klicks</th><th className="num">Neue Subs</th><th className="num">Rückkehrer</th>
-          <th className="num">Klick → Sub</th><th className="num">Umsatz Fans</th><th>OM-Tracking-Link</th>
+          <th>{L.cols.account}</th><th>{L.cols.creator}</th><th className="num">{L.cols.followers}</th><th className="num">{L.cols.change}</th>
+          <th className="num">{L.cols.opens}</th><th className="num">{L.cols.clicks}</th><th className="num">{L.cols.newSubs}</th><th className="num">{L.cols.returning}</th>
+          <th className="num">{L.cols.conv}</th><th className="num">{L.cols.spent}</th><th>{L.cols.link}</th>
         </tr></thead>
         <tbody>{rows.map(r => <tr key={r.a.id}>
           <td><strong>{r.a.profile_url ? <a className="link" href={r.a.profile_url} target="_blank" rel="noopener noreferrer">@{r.a.username}</a> : `@${r.a.username}`}</strong>
             <div className="muted small">{r.a.platform.charAt(0) + r.a.platform.slice(1).toLowerCase()}</div></td>
           <td>{r.a.creator?.name ?? '—'}</td>
-          <td className="num">{fmt(r.followers?.followers)}{r.followers && <div className="muted small">Stand {shortDay(r.followers.day)}</div>}</td>
+          <td className="num">{fmt(r.followers?.followers)}{r.followers && <div className="muted small">{L.asOf} {shortDay(r.followers.day)}</div>}</td>
           <td className="num">{r.followerChange == null ? '—' : `${r.followerChange > 0 ? '+' : ''}${fmt(r.followerChange)}`}</td>
           <td className="num">{fmt(r.opens)}</td>
           <td className="num">{fmt(r.clicks)}</td>
@@ -153,27 +157,25 @@ export default async function Traffic({ searchParams }: { searchParams: Promise<
           <td className="num">{r.a.onlymonster_link_id ? r.returning : '—'}</td>
           <td className="num">{r.a.onlymonster_link_id && r.clicks ? pct(r.newSubs, r.clicks) : '—'}</td>
           <td className="num">{r.a.onlymonster_link_id ? money(r.spent) : '—'}</td>
-          <td>{r.link ? <>{r.link.name ?? r.link.external_id}<div className="muted small">gesamt {fmt(r.link.clicks)} Klicks · {fmt(r.link.subscribers)} Subs{r.a.onlymonster_link_active === false ? ' · inaktiv' : ''}</div></> : <span className="muted">nicht verknüpft</span>}</td>
+          <td>{r.link ? <>{r.link.name ?? r.link.external_id}<div className="muted small">{L.totalLink(fmt(r.link.clicks), fmt(r.link.subscribers))}{r.a.onlymonster_link_active === false ? L.inactive : ''}</div></> : <span className="muted">{L.notLinked}</span>}</td>
         </tr>)}</tbody>
       </table></div>
-      <p className="muted small">Aufrufe und Klicks: GAML hat Vorrang; ohne GAML zählen Safari-Redirect (Aufrufe) und OnlyMonsters (Klicks), nichts wird doppelt addiert.
-        Subs: Abos über den OnlyMonsters-Tracking-Link des Accounts, „Neue Subs“ = Erst-Abo, „Rückkehrer“ = erneutes Abo. Follower bei Instagram nur aus RocketAPI.
-        Accounts ohne verknüpften Tracking-Link zeigen bei Subs „—“.</p>
+      <p className="muted small">{L.footnote}</p>
     </section>
 
     <section className="card">
-      <h2>Datenquellen des Social Trackers</h2>
+      <h2>{L.sources}</h2>
       <div className="table-wrap"><table>
-        <thead><tr><th>Quelle</th><th>Letzter Lauf</th><th>Status</th><th>Letzter Erfolg</th><th>Hinweis</th></tr></thead>
+        <thead><tr><th>{L.srcCols.source}</th><th>{L.srcCols.last}</th><th>{L.srcCols.status}</th><th>{L.srcCols.lastOk}</th><th>{L.srcCols.note}</th></tr></thead>
         <tbody>{sources.map(s => <tr key={s.source}>
           <td><strong>{SOURCE_LABEL[s.source] ?? s.source}</strong></td>
-          <td><LocalTime iso={s.last!.finished_at} withDate /></td>
-          <td><span className={`pill ${s.last!.status === 'success' ? 'replied' : s.last!.status === 'partial' ? 'seen' : 'unseen'}`}>{s.last!.status === 'success' ? 'ok' : s.last!.status === 'partial' ? 'teilweise' : 'Fehler'}</span></td>
-          <td>{s.lastOk ? <LocalTime iso={s.lastOk.finished_at} withDate /> : '—'}</td>
+          <td><LocalTime lang={t.lang} iso={s.last!.finished_at} withDate /></td>
+          <td><span className={`pill ${s.last!.status === 'success' ? 'replied' : s.last!.status === 'partial' ? 'seen' : 'unseen'}`}>{s.last!.status === 'success' ? L.ok : s.last!.status === 'partial' ? L.partial : L.failed}</span></td>
+          <td>{s.lastOk ? <LocalTime lang={t.lang} iso={s.lastOk.finished_at} withDate /> : '—'}</td>
           <td className="muted small">{s.last!.status === 'success' ? '' : firstLine(s.last!.error)}</td>
         </tr>)}</tbody>
       </table></div>
-      {latestFollowerDay && <p className="muted small">Neueste Follower-Zahl vom {shortDay(latestFollowerDay)}</p>}
+      {latestFollowerDay && <p className="muted small">{L.latestFollowers(shortDay(latestFollowerDay))}</p>}
     </section>
-  </AppShell>;
+  </>;
 }
