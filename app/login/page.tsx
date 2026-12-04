@@ -1,8 +1,11 @@
 'use client';
 
+import { dict } from '@/lib/i18n';
 import { FormEvent, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
+
+const t = dict('en').login;
 
 export default function LoginPage() {
   const router = useRouter();
@@ -29,10 +32,10 @@ export default function LoginPage() {
           options: { emailRedirectTo: `${window.location.origin}/auth/callback`, shouldCreateUser: true },
         });
         if (error) throw error;
-        setMessage('Login-Link verschickt. Schau in dein Postfach.');
+        setMessage(t.linkSent);
       }
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Anmeldung fehlgeschlagen.');
+      setMessage(error instanceof Error ? error.message : t.failed);
     } finally {
       setBusy(false);
     }
@@ -40,16 +43,16 @@ export default function LoginPage() {
 
   return <main className="login-page"><section className="login-card">
     <div className="brand"><span className="brand-mark">S</span><span><strong>SAFARI</strong><small>BACKEND</small></span></div>
-    <h1>Willkommen zurück</h1>
-    <p className="muted">{mode === 'link' ? 'Du bekommst einen sicheren Login-Link per E-Mail.' : 'Melde dich mit deinem Passwort an.'}</p>
-    <div className="segmented" role="group" aria-label="Login-Methode">
-      <button type="button" aria-pressed={mode === 'link'} onClick={() => { setMode('link'); setMessage(''); }}>E-Mail-Link</button>
-      <button type="button" aria-pressed={mode === 'password'} onClick={() => { setMode('password'); setMessage(''); }}>Passwort</button>
+    <h1>{t.welcome}</h1>
+    <p className="muted">{mode === 'link' ? t.linkIntro : t.pwIntro}</p>
+    <div className="segmented" role="group" aria-label={t.method}>
+      <button type="button" aria-pressed={mode === 'link'} onClick={() => { setMode('link'); setMessage(''); }}>{t.emailLink}</button>
+      <button type="button" aria-pressed={mode === 'password'} onClick={() => { setMode('password'); setMessage(''); }}>{t.password}</button>
     </div>
     <form onSubmit={submit} className="stack">
-      <label>E-Mail<input required type="email" autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} /></label>
-      {mode === 'password' && <label>Passwort<input required type="password" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} /></label>}
-      <button className="btn primary" disabled={busy}>{busy ? 'Bitte warten…' : mode === 'password' ? 'Anmelden' : 'Login-Link senden'}</button>
+      <label>{t.email}<input required type="email" autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} /></label>
+      {mode === 'password' && <label>{t.password}<input required type="password" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} /></label>}
+      <button className="btn primary" disabled={busy}>{busy ? t.wait : mode === 'password' ? t.signIn : t.sendLink}</button>
     </form>
     {message && <p className="muted small" role="status">{message}</p>}
   </section></main>;

@@ -127,3 +127,57 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .note-list { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 6px; max-width: 360px; }
 .note-list li { background: var(--surface2); border-radius: 8px; padding: 6px 10px; font-size: 13px; white-space: pre-wrap; }
 .pill.small { font-size: 10px; padding: 1px 6px; }
+
+/* Ladezustand */
+.content { position: relative; }
+.content[data-pending] > :not(.progress) { opacity: .55; transition: opacity .15s; pointer-events: none; }
+.progress { position: fixed; top: 0; left: 0; right: 0; height: 3px; z-index: 50; background: linear-gradient(90deg, transparent, var(--accent), transparent); background-size: 50% 100%; background-repeat: no-repeat; animation: progress 1s linear infinite; }
+@keyframes progress { from { background-position: -50% 0; } to { background-position: 150% 0; } }
+.skeleton { display: grid; gap: 14px; }
+.sk { background: linear-gradient(90deg, var(--surface) 0%, var(--surface2) 50%, var(--surface) 100%); background-size: 200% 100%; animation: shimmer 1.2s linear infinite; border-radius: 12px; border: 1px solid var(--border); }
+.sk-title { height: 44px; width: 320px; max-width: 100%; }
+.sk-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+.sk-kpi { height: 92px; }
+.sk-chart { height: 260px; }
+.sk-table { height: 220px; }
+@keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+
+/* Zeitraum-Auswahl */
+.range { position: relative; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.range-span { white-space: nowrap; }
+.range-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 40; display: grid; grid-template-columns: 170px 210px; gap: 16px; padding: 14px; margin: 0; box-shadow: 0 12px 32px rgba(0,0,0,.45); }
+.range-list { display: grid; gap: 2px; align-content: start; }
+.range-item { padding: 7px 10px; border-radius: 7px; color: var(--muted); font-weight: 600; }
+.range-item:hover { background: var(--surface2); color: var(--text); }
+.range-item[aria-current="true"] { background: var(--accent); color: var(--bg); }
+.range-custom { display: grid; gap: 8px; align-content: start; border-left: 1px solid var(--border); padding-left: 16px; }
+.range-custom input { padding: 7px 9px; color-scheme: dark; }
+@media (max-width: 720px) { .range-menu { left: 0; right: auto; grid-template-columns: 1fr; } .range-custom { border-left: 0; padding-left: 0; } }
+
+/* Trichter */
+.funnel { display: grid; gap: 10px; }
+.funnel-step { display: grid; grid-template-columns: minmax(150px, 220px) 1fr auto; gap: 14px; align-items: center; }
+.funnel-label strong { display: block; }
+.funnel-label small { color: var(--muted); font-size: 12px; }
+.funnel-track { background: var(--surface2); border-radius: 8px; height: 34px; overflow: hidden; }
+.funnel-bar { height: 100%; border-radius: 8px; display: flex; align-items: center; padding: 0 10px; font-weight: 800; color: var(--bg); min-width: 34px; white-space: nowrap; }
+.funnel-rate { min-width: 110px; text-align: right; font-variant-numeric: tabular-nums; }
+.funnel-rate strong { display: block; font-size: 16px; }
+.funnel-rate small { color: var(--muted); font-size: 11px; }
+@media (max-width: 720px) { .funnel-step { grid-template-columns: 1fr auto; } .funnel-track { grid-column: 1 / -1; grid-row: 2; } }
+
+.type-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+.type-card { background: var(--surface2); border-radius: 10px; padding: 14px; border-left: 4px solid; display: grid; gap: 6px; }
+.type-card .big { font-size: 26px; font-weight: 800; }
+.meter { height: 8px; background: var(--bg); border-radius: 4px; overflow: hidden; }
+.meter i { display: block; height: 100%; border-radius: 4px; }
+.two-col { display: grid; grid-template-columns: 1.1fr 1fr; gap: 14px; }
+.two-col > .card { min-width: 0; margin-bottom: 14px; }
+@media (max-width: 1100px) { .two-col { grid-template-columns: 1fr; } }
+details.card > summary { cursor: pointer; list-style: none; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+details.card > summary::-webkit-details-marker { display: none; }
+details.card > summary h2 { margin: 0; }
+details.card > summary::after { content: '▾'; color: var(--muted); }
+details.card[open] > summary { margin-bottom: 12px; }
+details.card[open] > summary::after { content: '▴'; }
+.delta.up { color: var(--green); } .delta.down { color: var(--red); }

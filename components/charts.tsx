@@ -59,11 +59,11 @@ export function Sparkline({ values, color }: { values: number[]; color: string }
   return <svg viewBox={`0 0 ${w} ${h}`} className="spark" aria-hidden="true"><path d={smoothPath(pts)} fill="none" stroke={color} strokeWidth={2.5} strokeLinecap="round" /></svg>;
 }
 
-export function Donut({ parts, size = 170 }: { parts: { name: string; value: number; color: string }[]; size?: number }) {
+export function Donut({ parts, size = 170, label = 'Revenue split' }: { parts: { name: string; value: number; color: string }[]; size?: number; label?: string }) {
   const total = parts.reduce((s, p) => s + p.value, 0);
   const r = 60, c = 2 * Math.PI * r;
   let offset = 0;
-  return <svg viewBox="0 0 160 160" width={size} height={size} className="donut" role="img" aria-label="Umsatzverteilung">
+  return <svg viewBox="0 0 160 160" width={size} height={size} className="donut" role="img" aria-label={label}>
     <circle cx={80} cy={80} r={r} fill="none" stroke="var(--surface2)" strokeWidth={22} />
     {total > 0 && parts.filter(p => p.value > 0).map(p => {
       const len = (p.value / total) * c;
@@ -75,4 +75,29 @@ export function Donut({ parts, size = 170 }: { parts: { name: string; value: num
       return el;
     })}
   </svg>;
+}
+
+export type FunnelStep = { label: string; hint?: string; value: number | null; color: string };
+
+const rate = (part: number, whole: number) => whole > 0 ? `${Math.round((part / whole) * 1000) / 10} %` : '—';
+
+// Trichter: Balkenbreite relativ zur ersten Stufe, rechts die Quote zur Vorstufe.
+export function Funnel({ steps, ofFirst = 'of first step', ofPrev = 'of previous', format = (v: number) => String(v) }: {
+  steps: FunnelStep[]; ofFirst?: string; ofPrev?: string; format?: (v: number) => string;
+}) {
+  const first = steps[0]?.value ?? 0;
+  return <div className="funnel">
+    {steps.map((s, i) => {
+      const prev = i > 0 ? steps[i - 1].value : null;
+      const width = first > 0 && s.value != null ? Math.max(3, (s.value / first) * 100) : 0;
+      return <div className="funnel-step" key={s.label}>
+        <div className="funnel-label"><strong>{s.label}</strong>{s.hint && <small>{s.hint}</small>}</div>
+        <div className="funnel-track"><div className="funnel-bar" style={{ width: `${width}%`, background: s.color }}>{s.value == null ? '—' : format(s.value)}</div></div>
+        <div className="funnel-rate">{i === 0 ? <strong>100 %</strong> : <>
+          <strong>{s.value != null && prev != null ? rate(s.value, prev) : '—'}</strong>
+          <small>{ofPrev}{i > 1 && s.value != null ? ` · ${rate(s.value, first)} ${ofFirst}` : ''}</small>
+        </>}</div>
+      </div>;
+    })}
+  </div>;
 }

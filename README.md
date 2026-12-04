@@ -11,6 +11,14 @@ aus der OnlyMonsters-API; OnlyFans wird nie direkt angesprochen.
   (beantwortet / gesehen, ignoriert / nicht gesehen / keine Welcome-Message), letzter Chatter und Button „Chat öffnen“
 - Abgleich: täglicher Vercel-Cron, Button „Jetzt aktualisieren“ und Live-Webhooks von OnlyMonsters
 
+## Zeiträume, Sprache, Geschwindigkeit
+
+- Zeiträume (`lib/range.ts`): Today, Yesterday, 7/30 days, This/Last week (Mo–So), This/Last month, All time, eigener Zeitraum.
+  Tagesgrenze immer 0 Uhr Europe/Berlin. URL-Parameter `range`, bei eigenem Zeitraum `from`/`to` (YYYY-MM-DD).
+- Sprache: Englisch ist Standard, Deutsch liegt in `lib/i18n.ts`. Umschalten per Cookie `lang=de` (Button folgt).
+- Speed: Funktionen laufen in `dub1` (Dublin, neben Supabase eu-west-1), Login-Prüfung per `getClaims`,
+  „Jetzt aktualisieren“ holt Umsatz/Subs/Chatter sofort und prüft Welcome-Status danach im Hintergrund (`after`).
+
 ## Wie der Welcome-Status entsteht
 
 `GET /api/v0/accounts/{om_account_id}/chats/{fan_id}/messages` liefert pro Nachricht

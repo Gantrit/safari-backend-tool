@@ -217,42 +217,63 @@ export async function snapshotAutoMessages(db: Db, accounts: OmAccount[]) {
   return { saved, errors };
 }
 
-export async function runSync(kind: 'cron' | 'manual', days: number) {
+type Defer = (task: () => Promise<void>) => void;
+
+// defer: langsame Teile (Welcome-Kampagnen, Chat-Prüfung mit 1 Abruf/Sekunde) laufen nach der Antwort weiter,
+// damit "Jetzt aktualisieren" nach wenigen Sekunden fertig ist.
+export async function runSync(kind: 'cron' | 'manual', days: number, defer?: Defer) {
   const db = createAdminClient();
   const { data: run, error: runError } = await db.from('bt_sync_runs').insert({ kind }).select('id').single();
   // Ohne Schreibrecht (z. B. falscher Service-Role-Key) sofort abbrechen statt minutenlang OnlyMonsters abzufragen.
   if (runError) throw new Error(`Supabase-Schreibzugriff fehlgeschlagen (SUPABASE_SERVICE_ROLE_KEY prüfen): ${runError.message}`);
   const detail: Record<string, unknown> = {};
   const errors: string[] = [];
+  const finish = async () => {
+    const status = errors.length ? 'partial' : 'success';
+    if (run) await db.from('bt_sync_runs').update({ finished_at: new Date().toISOString(), status, detail: { ...detail, errors } }).eq('id', run.id);
+    return status;
+  };
+  let accounts: OmAccount[];
   try {
-    const accounts = await syncCreators(db);
+    accounts = await syncCreators(db);
     detail.creators = accounts.length;
-    try { detail.members = await syncMembers(db); } catch (e) { errors.push(`Mitarbeiter: ${(e as Error).message}`); }
     const end = new Date().toISOString();
     const start = new Date(Date.now() - days * 86400_000).toISOString();
     const perAccount: Record<string, unknown> = {};
-    for (const account of accounts) {
-      try { perAccount[account.username ?? String(account.id)] = await syncAccountRange(db, account, start, end); }
-      catch (e) { errors.push(`${account.username ?? account.id}: ${(e as Error).message}`); }
-    }
-    detail.accounts = perAccount;
-    try {
+    const { count } = await db.from('bt_chatter_daily').select('day', { count: 'exact', head: true });
+    // Rate-Limit gilt pro Creator: Creator parallel abfragen, Chatter-Kennzahlen gleichzeitig.
+    await Promise.all([
+      syncMembers(db).then(n => { detail.members = n; }, e => { errors.push(`Mitarbeiter: ${(e as Error).message}`); }),
+      ...accounts.map(account => syncAccountRange(db, account, start, end)
+        .then(r => { perAccount[account.username ?? String(account.id)] = r; }, e => { errors.push(`${account.username ?? account.id}: ${(e as Error).message}`); })),
       // täglicher Cron und der erste Lauf holen 30 Tage nach, der Button nur die letzten Tage
-      const { count } = await db.from('bt_chatter_daily').select('day', { count: 'exact', head: true });
-      detail.chatterRows = await syncChatterDays(db, kind === 'cron' || !count ? 30 : days);
-    } catch (e) { errors.push(`Chatter: ${(e as Error).message}`); }
-    const campaigns = await snapshotAutoMessages(db, accounts);
-    detail.welcomeCampaigns = campaigns.saved;
-    errors.push(...campaigns.errors);
-    const welcome = await refreshWelcomeStatus(db);
-    detail.welcome = { checked: welcome.checked, postponed: welcome.postponed, skippedReplied: welcome.skippedReplied };
-    errors.push(...welcome.errors);
+      syncChatterDays(db, kind === 'cron' || !count ? 30 : days)
+        .then(n => { detail.chatterRows = n; }, e => { errors.push(`Chatter: ${(e as Error).message}`); }),
+    ]);
+    detail.accounts = perAccount;
   } catch (e) {
     errors.push((e as Error).message);
     if (run) await db.from('bt_sync_runs').update({ finished_at: new Date().toISOString(), status: 'failed', detail: { ...detail, errors } }).eq('id', run.id);
     throw e;
   }
-  const status = errors.length ? 'partial' : 'success';
-  if (run) await db.from('bt_sync_runs').update({ finished_at: new Date().toISOString(), status, detail: { ...detail, errors } }).eq('id', run.id);
-  return { status, ...detail, errors };
+
+  const slow = async () => {
+    try {
+      const campaigns = await snapshotAutoMessages(db, accounts);
+      detail.welcomeCampaigns = campaigns.saved;
+      errors.push(...campaigns.errors);
+      const welcome = await refreshWelcomeStatus(db);
+      detail.welcome = { checked: welcome.checked, postponed: welcome.postponed, skippedReplied: welcome.skippedReplied };
+      errors.push(...welcome.errors);
+    } catch (e) {
+      errors.push((e as Error).message);
+    }
+    await finish();
+  };
+  if (defer) {
+    defer(slow);
+    return { status: errors.length ? 'partial' : 'success', background: true, ...detail, errors };
+  }
+  await slow();
+  return { status: errors.length ? 'partial' : 'success', background: false, ...detail, errors };
 }

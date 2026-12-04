@@ -1,7 +1,10 @@
-export default function NotAuthorized() {
+import { getT } from '@/lib/i18n-server';
+
+export default async function NotAuthorized() {
+  const t = await getT();
   return <main className="login-page"><section className="login-card">
-    <h1>Kein Zugang</h1>
-    <p>Diese E-Mail ist nicht im Team freigeschaltet. Bitte wende dich an Tan.</p>
-    <form action="/api/auth/signout" method="post"><button className="btn">Abmelden</button></form>
+    <h1>{t.denied.title}</h1>
+    <p>{t.denied.text}</p>
+    <form action="/api/auth/signout" method="post"><button className="btn">{t.common.signOut}</button></form>
   </section></main>;
 }

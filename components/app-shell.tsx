@@ -1,6 +1,8 @@
-import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { getTeamMember } from '@/lib/auth';
+import type { Dict } from '@/lib/i18n';
+import { SideNav } from '@/components/side-nav';
+import { PendingProvider } from '@/components/nav-pending';
 
 export async function requireMemberOrRedirect() {
   const member = await getTeamMember();
@@ -8,33 +10,19 @@ export async function requireMemberOrRedirect() {
   return member;
 }
 
-type Active = 'dashboard' | 'subs' | 'welcome' | 'chatter' | 'traffic';
-
 export const SOCIAL_TRACKER_URL = process.env.NEXT_PUBLIC_SOCIAL_TRACKER_URL || 'https://safari-social-tracker.vercel.app';
 
 // Seitennavigation wie bei CreatorHero: Bereich „Backend“ (OnlyMonsters) und „Traffic“ (Social Media, später Phone Farm).
-export function AppShell({ active, who, children }: { active: Active; who: string; children: React.ReactNode }) {
-  const item = (key: Active, href: string, label: string) =>
-    <Link href={href} className="side-link" aria-current={active === key ? 'page' : undefined}>{label}</Link>;
+// Liegt im Layout, damit sie beim Seitenwechsel stehen bleibt und nur der Inhalt neu lädt.
+export function AppShell({ who, t, children }: { who: string; t: Dict; children: React.ReactNode }) {
   return <div className="shell">
     <aside className="sidebar">
-      <Link href="/" className="brand"><span className="brand-mark">S</span><span><strong>SAFARI</strong><small>BACKEND</small></span></Link>
-      <nav aria-label="Hauptnavigation">
-        <p className="side-section">Backend</p>
-        {item('dashboard', '/', 'Overview')}
-        {item('subs', '/subs', 'Neue Subs')}
-        {item('welcome', '/welcome', 'Welcome-Message-Tracking')}
-        {item('chatter', '/chatter', 'Chatter')}
-        <p className="side-section">Traffic</p>
-        {item('traffic', '/traffic', 'Social Media')}
-        <a href={SOCIAL_TRACKER_URL} className="side-link" target="_blank" rel="noopener noreferrer">Social Tracker ↗</a>
-        <span className="side-link disabled" title="Kopplung mit der Phone Farm folgt">Phone Farm <em>bald</em></span>
-      </nav>
+      <SideNav t={t.nav} trackerUrl={SOCIAL_TRACKER_URL} />
       <form action="/api/auth/signout" method="post" className="who">
         <span className="muted small">{who}</span>
-        <button className="link-btn">Abmelden</button>
+        <button className="link-btn">{t.common.signOut}</button>
       </form>
     </aside>
-    <main className="content">{children}</main>
+    <PendingProvider>{children}</PendingProvider>
   </div>;
 }
