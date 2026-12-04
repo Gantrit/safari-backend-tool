@@ -2,8 +2,9 @@
 import { dayStartUtc } from './time.ts';
 
 export type RangeKey = 'today' | 'yesterday' | '7d' | '30d' | 'this_week' | 'last_week' | 'this_month' | 'last_month' | 'all' | 'custom';
-export const QUICK_RANGES: RangeKey[] = ['today', '7d', '30d'];
-export const MORE_RANGES: RangeKey[] = ['yesterday', 'this_week', 'last_week', 'this_month', 'last_month', 'all'];
+// Schnellleiste: Today, Yesterday, 7 days; alles andere im Menü „More“.
+export const QUICK_RANGES: RangeKey[] = ['today', 'yesterday', '7d'];
+export const MORE_RANGES: RangeKey[] = ['30d', 'this_week', 'last_week', 'this_month', 'last_month', 'all'];
 const KEYS = new Set<string>([...QUICK_RANGES, ...MORE_RANGES, 'custom']);
 // Erster Tag mit Daten im Tool (erster Sync am 02.12.2026); "All time" beginnt hier.
 export const DATA_START_DAY = '2026-12-01';

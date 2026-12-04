@@ -6,7 +6,7 @@ import { hrefWith } from '@/lib/url';
 import { dict, fmtRangeSpan, type Lang } from '@/lib/i18n';
 import { MORE_RANGES, QUICK_RANGES, type RangeKey } from '@/lib/range';
 
-// Kompakte Schnellleiste (Heute, 7 Tage, 30 Tage) plus Menü mit allen Zeiträumen und eigenem Zeitraum.
+// Kompakte Schnellleiste (Heute, Gestern, 7 Tage) plus Menü mit allen Zeiträumen und eigenem Zeitraum.
 export function DateRangePicker({ base, params, range, fromDay, toDay, today, lang }: {
   base: string; params: Record<string, string | undefined>; range: RangeKey; fromDay: string; toDay: string; today: string; lang: Lang;
 }) {
@@ -39,7 +39,7 @@ export function DateRangePicker({ base, params, range, fromDay, toDay, today, la
     <span className="range-span muted small" title={t.berlin}>{fmtRangeSpan(lang, fromDay, toDay)}</span>
     {open && <div className="range-menu card" role="dialog" aria-label={t.customRange}>
       <div className="range-list">
-        {[...QUICK_RANGES.slice(0, 1), ...MORE_RANGES.slice(0, 1), ...QUICK_RANGES.slice(1), ...MORE_RANGES.slice(1)].map(k =>
+        {MORE_RANGES.map(k =>
           <NavLink key={k} href={href(k)} current={k === range} className="range-item">
             <span>{t.labels[k]}</span>
           </NavLink>)}
