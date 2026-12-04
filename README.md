@@ -28,7 +28,7 @@ Logik: `lib/welcome.ts`, Tests: `tests/welcome.test.ts`.
 Supabase läuft im Projekt des Social Trackers mit (Free-Plan erlaubt nur 2 aktive Projekte;
 das To-Do-Projekt ist pausiert). Alle Tabellen und Funktionen tragen das Präfix `bt_`.
 
-1. **Supabase (Social-Tracker-Projekt)** → SQL Editor → Inhalt von `supabase/migrations/001_initial_schema.sql` ausführen
+1. **Supabase (Social-Tracker-Projekt)** → SQL Editor → die Dateien in `supabase/migrations/` der Reihe nach ausführen (001, 002, …). 001 und 002 sind seit 04.12.2026 eingespielt.
    (bereits eingespielt am 03.12.2026).
 2. Team eintragen (Admins aus dem Tracker sind schon drin):
    ```sql
