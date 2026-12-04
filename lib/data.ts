@@ -54,3 +54,10 @@ export function isTip(type: string | null) { return !!type && /^tip/i.test(type)
 
 export const money = (value: number) => new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(value);
 export const pct = (part: number, whole: number) => (whole > 0 ? `${Math.round((part / whole) * 100)} %` : '—');
+
+export function hourOf(iso: string, tz = APP_TZ) {
+  return Number(new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', hourCycle: 'h23' }).format(new Date(iso)));
+}
+
+// "Subscription", "Recurring subscription" usw.
+export function isSubscriptionPayment(type: string | null) { return !!type && /subscription/i.test(type); }

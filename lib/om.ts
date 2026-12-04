@@ -127,3 +127,24 @@ export function getFan(omAccountId: number, fanId: string) {
     // 404 = Fan nicht mehr abrufbar (z. B. gelöscht); Name bleibt dann leer
     .catch(error => { if (error instanceof OmError && error.status === 404) return null; throw error; });
 }
+
+export type OmCampaignStats = {
+  sent_messages_count?: number | null; unsent_messages_count?: number | null; replied_messages_count?: number | null;
+  purchased_messages_count?: number | null; purchased_amount_gross?: number | null; reply_rate?: number | null;
+};
+export type OmAutoCampaign = {
+  id: string; account_id: string; name?: string | null; trigger: string; status: string; created_at?: string | null;
+  targeted_sends_count?: number | null; first_message_stats?: OmCampaignStats | null; follow_up_message_stats?: unknown;
+};
+
+// Auto-Message-Kampagnen (u. a. Welcome-Message) mit Summen seit Kampagnenstart.
+export async function listAutoMessageCampaigns(omAccountId: number) {
+  const items: OmAutoCampaign[] = [];
+  for (let offset = 0; offset < 1000; offset += 100) {
+    const data = await omGet<{ items?: OmAutoCampaign[]; has_more?: boolean }>(
+      `/api/v0/accounts/${omAccountId}/auto-message-campaigns`, { limit: 100, offset, include_archived: 'false', format: 'plain' });
+    items.push(...(data.items ?? []));
+    if (!data.has_more) break;
+  }
+  return items;
+}

@@ -1,6 +1,6 @@
 import 'server-only';
 import { createAdminClient } from '@/lib/supabase/server';
-import { getChatMessages, getFan, listAccounts, listMembers, listSubscriptions, listTransactions, type OmAccount } from '@/lib/om';
+import { getChatMessages, getFan, listAccounts, listAutoMessageCampaigns, listMembers, listSubscriptions, listTransactions, type OmAccount } from '@/lib/om';
 import { computeWelcomeStatus } from '@/lib/welcome';
 
 type Db = ReturnType<typeof createAdminClient>;
@@ -17,7 +17,7 @@ export const NEW_SUB_ACTIONS = ['subscribe', 'webhook'];
 
 export function newSubWindowHours() {
   const value = Number(process.env.NEW_SUB_WINDOW_HOURS);
-  return Number.isFinite(value) && value > 0 ? value : 24;
+  return Number.isFinite(value) && value > 0 ? value : 48;
 }
 
 async function check<T extends { error: { message: string } | null }>(promise: PromiseLike<T>, what: string) {
@@ -164,6 +164,38 @@ export async function refreshWelcomeStatus(db: Db, hours = newSubWindowHours(), 
   return { checked, postponed, skippedReplied: latest.size - todo.length, errors };
 }
 
+// Stand der Welcome-Message-Kampagnen sichern; die Differenz zweier Stände ergibt die Tageszahlen.
+export async function snapshotAutoMessages(db: Db, accounts: OmAccount[]) {
+  const errors: string[] = [];
+  let saved = 0;
+  const takenAt = new Date().toISOString();
+  for (const account of accounts) {
+    try {
+      const campaigns = (await listAutoMessageCampaigns(account.id)).filter(c => c.trigger === 'welcome_message');
+      if (!campaigns.length) continue;
+      await check(db.from('bt_auto_message_snapshots').insert(campaigns.map(c => ({
+        om_account_id: account.id,
+        campaign_id: String(c.id),
+        trigger: c.trigger,
+        status: c.status,
+        campaign_created_at: c.created_at ?? null,
+        taken_at: takenAt,
+        targeted: c.targeted_sends_count ?? null,
+        sent: c.first_message_stats?.sent_messages_count ?? null,
+        unsent: c.first_message_stats?.unsent_messages_count ?? null,
+        replied: c.first_message_stats?.replied_messages_count ?? null,
+        purchased: c.first_message_stats?.purchased_messages_count ?? null,
+        purchased_gross: c.first_message_stats?.purchased_amount_gross ?? null,
+        follow_up: c.follow_up_message_stats ?? null,
+      }))), 'Welcome-Kampagnen speichern');
+      saved += campaigns.length;
+    } catch (e) {
+      errors.push(`Welcome-Kampagnen ${account.username ?? account.id}: ${(e as Error).message}`);
+    }
+  }
+  return { saved, errors };
+}
+
 export async function runSync(kind: 'cron' | 'manual', days: number) {
   const db = createAdminClient();
   const { data: run, error: runError } = await db.from('bt_sync_runs').insert({ kind }).select('id').single();
@@ -183,6 +215,9 @@ export async function runSync(kind: 'cron' | 'manual', days: number) {
       catch (e) { errors.push(`${account.username ?? account.id}: ${(e as Error).message}`); }
     }
     detail.accounts = perAccount;
+    const campaigns = await snapshotAutoMessages(db, accounts);
+    detail.welcomeCampaigns = campaigns.saved;
+    errors.push(...campaigns.errors);
     const welcome = await refreshWelcomeStatus(db);
     detail.welcome = { checked: welcome.checked, postponed: welcome.postponed, skippedReplied: welcome.skippedReplied };
     errors.push(...welcome.errors);
