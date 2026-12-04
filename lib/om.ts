@@ -38,18 +38,22 @@ function apiKey() {
   return value;
 }
 
+export class OmError extends Error {
+  constructor(public status: number, message: string) { super(message); }
+}
+
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 async function omGet<T>(path: string, query: Record<string, string | number | undefined> = {}, attempt = 0): Promise<T> {
   const url = new URL(path, BASE_URL);
   for (const [name, value] of Object.entries(query)) if (value !== undefined) url.searchParams.set(name, String(value));
   const response = await fetch(url, { headers: { 'x-om-auth-token': apiKey(), Accept: 'application/json' }, cache: 'no-store' });
-  if (response.status === 429 && attempt < 3) {
-    const retryAfter = Number(response.headers.get('retry-after')) || 1;
-    await sleep(retryAfter * 1000 + 100);
+  if (response.status === 429 && attempt < 5) {
+    const retryAfter = Number(response.headers.get('retry-after')) || 2 ** attempt;
+    await sleep(retryAfter * 1000 + 250);
     return omGet<T>(path, query, attempt + 1);
   }
-  if (!response.ok) throw new Error(`OnlyMonsters HTTP ${response.status} für ${url.pathname}`);
+  if (!response.ok) throw new OmError(response.status, `OnlyMonsters HTTP ${response.status} für ${url.pathname}`);
   return response.json() as Promise<T>;
 }
 
@@ -87,11 +91,12 @@ export async function listAccounts() {
 
 export async function listMembers() {
   const members: OmMember[] = [];
-  for (let offset = 0; offset < 5000; offset += 100) {
-    const data = await omGet<{ items?: OmMember[] }>('/api/v0/members', { limit: 100, offset });
+  // OnlyMonsters erlaubt hier höchstens limit=50.
+  for (let offset = 0; offset < 5000; offset += 50) {
+    const data = await omGet<{ items?: OmMember[] }>('/api/v0/members', { limit: 50, offset });
     const items = data.items ?? [];
     members.push(...items);
-    if (items.length < 100) break;
+    if (items.length < 50) break;
   }
   return members;
 }
@@ -105,15 +110,20 @@ export function listTransactions(account: OmAccount, start: string, end: string)
 }
 
 export function getChatMessages(omAccountId: number, fanId: string, limit = 50) {
-  return perAccount(`chat:${omAccountId}`, () =>
+  // Chat- und Fan-Abrufe teilen sich das Limit von 1 Anfrage pro Sekunde und Creator.
+  return perAccount(`account:${omAccountId}`, () =>
     omGet<{ items?: OmMessage[]; has_more?: boolean }>(
       `/api/v0/accounts/${omAccountId}/chats/${encodeURIComponent(fanId)}/messages`, { limit },
-    )).then(data => data.items ?? []);
+    )).then(data => data.items ?? [])
+    // 404 = es gibt (noch) keinen Chat mit diesem Fan
+    .catch(error => { if (error instanceof OmError && error.status === 404) return [] as OmMessage[]; throw error; });
 }
 
 export function getFan(omAccountId: number, fanId: string) {
-  return perAccount(`fan:${omAccountId}`, () =>
+  return perAccount(`account:${omAccountId}`, () =>
     omGet<{ username?: string | null; custom_name?: string | null }>(
       `/api/v0/accounts/${omAccountId}/fans/${encodeURIComponent(fanId)}`,
-    ));
+    ))
+    // 404 = Fan nicht mehr abrufbar (z. B. gelöscht); Name bleibt dann leer
+    .catch(error => { if (error instanceof OmError && error.status === 404) return null; throw error; });
 }

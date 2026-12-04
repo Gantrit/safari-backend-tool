@@ -148,8 +148,9 @@ export async function refreshWelcomeStatus(db: Db, hours = newSubWindowHours(), 
           checked_at: new Date().toISOString(),
         }, { onConflict: 'om_account_id,fan_id' }), 'Welcome-Status speichern');
         if (!named.has(`${accountId}:${s.fan_id}`)) {
-          const fan = await getFan(accountId, s.fan_id);
-          await check(db.from('bt_fans').upsert({
+          // Fan-Name ist nur Komfort: ein Fehler hier darf den Welcome-Status nicht als Fehler zählen.
+          const fan = await getFan(accountId, s.fan_id).catch(() => null);
+          if (fan) await check(db.from('bt_fans').upsert({
             om_account_id: accountId, fan_id: s.fan_id, username: fan.username ?? null, custom_name: fan.custom_name ?? null,
             updated_at: new Date().toISOString(),
           }, { onConflict: 'om_account_id,fan_id' }), 'Fan speichern');
@@ -165,7 +166,9 @@ export async function refreshWelcomeStatus(db: Db, hours = newSubWindowHours(), 
 
 export async function runSync(kind: 'cron' | 'manual', days: number) {
   const db = createAdminClient();
-  const { data: run } = await db.from('bt_sync_runs').insert({ kind }).select('id').single();
+  const { data: run, error: runError } = await db.from('bt_sync_runs').insert({ kind }).select('id').single();
+  // Ohne Schreibrecht (z. B. falscher Service-Role-Key) sofort abbrechen statt minutenlang OnlyMonsters abzufragen.
+  if (runError) throw new Error(`Supabase-Schreibzugriff fehlgeschlagen (SUPABASE_SERVICE_ROLE_KEY prüfen): ${runError.message}`);
   const detail: Record<string, unknown> = {};
   const errors: string[] = [];
   try {
