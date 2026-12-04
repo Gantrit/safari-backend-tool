@@ -1,6 +1,7 @@
 import 'server-only';
 import { createAdminClient } from '@/lib/supabase/server';
-import { getChatMessages, getFan, listAccounts, listAutoMessageCampaigns, listMembers, listSubscriptions, listTransactions, type OmAccount } from '@/lib/om';
+import { getChatMessages, getFan, listAccounts, listAutoMessageCampaigns, listMembers, listUserMetrics, listSubscriptions, listTransactions, type OmAccount } from '@/lib/om';
+import { dayRangeUtc } from '@/lib/time';
 import { computeWelcomeStatus } from '@/lib/welcome';
 
 type Db = ReturnType<typeof createAdminClient>;
@@ -164,6 +165,26 @@ export async function refreshWelcomeStatus(db: Db, hours = newSubWindowHours(), 
   return { checked, postponed, skippedReplied: latest.size - todo.length, errors };
 }
 
+// Chatter-Kennzahlen je Kalendertag (APP_TIMEZONE); der laufende Tag wird bei jedem Sync überschrieben.
+export async function syncChatterDays(db: Db, days: number) {
+  const tz = process.env.APP_TIMEZONE || 'Europe/Berlin';
+  const keys: string[] = [];
+  for (let i = days - 1; i >= 0; i--) {
+    keys.push(new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(Date.now() - i * 86400_000)));
+  }
+  let rows = 0;
+  for (const day of [...new Set(keys)]) {
+    const { from, to } = dayRangeUtc(day, tz);
+    const metrics = await listUserMetrics(from, to);
+    if (!metrics.length) continue;
+    await check(db.from('bt_chatter_daily').upsert(metrics.map(m => ({
+      day, user_id: m.user_id, creator_ids: m.creator_ids ?? null, metrics: m, synced_at: new Date().toISOString(),
+    })), { onConflict: 'day,user_id' }), 'Chatter-Kennzahlen speichern');
+    rows += metrics.length;
+  }
+  return rows;
+}
+
 // Stand der Welcome-Message-Kampagnen sichern; die Differenz zweier Stände ergibt die Tageszahlen.
 export async function snapshotAutoMessages(db: Db, accounts: OmAccount[]) {
   const errors: string[] = [];
@@ -215,6 +236,11 @@ export async function runSync(kind: 'cron' | 'manual', days: number) {
       catch (e) { errors.push(`${account.username ?? account.id}: ${(e as Error).message}`); }
     }
     detail.accounts = perAccount;
+    try {
+      // täglicher Cron und der erste Lauf holen 30 Tage nach, der Button nur die letzten Tage
+      const { count } = await db.from('bt_chatter_daily').select('day', { count: 'exact', head: true });
+      detail.chatterRows = await syncChatterDays(db, kind === 'cron' || !count ? 30 : days);
+    } catch (e) { errors.push(`Chatter: ${(e as Error).message}`); }
     const campaigns = await snapshotAutoMessages(db, accounts);
     detail.welcomeCampaigns = campaigns.saved;
     errors.push(...campaigns.errors);
