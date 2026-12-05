@@ -11,15 +11,22 @@ export function SideNav({ t, trackerUrl, pages, isAdmin }: { t: Dict['nav']; tra
   const item = (page: PageKey | 'settings', href: string, label: string) =>
     (page === 'settings' ? isAdmin : pages.includes(page)) &&
     <Link href={href} className="side-link" aria-current={(href === '/' ? path === '/' : path.startsWith(href)) ? 'page' : undefined}>{label}</Link>;
-  const backend = (['overview', 'subs', 'welcome', 'chatter'] as PageKey[]).some(p => pages.includes(p));
+  const work = (['alerts', 'fans'] as PageKey[]).some(p => pages.includes(p));
+  const backend = (['insights', 'overview', 'subs', 'welcome', 'messages', 'revenue', 'chatter'] as PageKey[]).some(p => pages.includes(p));
   const traffic = pages.includes('traffic');
   return <>
     <Link href="/" className="brand"><span className="brand-mark">S</span><span><strong>SAFARI</strong><small>BACKEND</small></span></Link>
     <nav aria-label={t.main}>
+      {work && <p className="side-section">{t.work}</p>}
+      {item('alerts', '/alerts', t.alerts)}
+      {item('fans', '/fans', t.fans)}
       {backend && <p className="side-section">{t.backend}</p>}
+      {item('insights', '/insights', t.insights)}
       {item('overview', '/', t.overview)}
       {item('subs', '/subs', t.subs)}
       {item('welcome', '/welcome', t.welcome)}
+      {item('messages', '/messages', t.messages)}
+      {item('revenue', '/revenue', t.revenue)}
       {item('chatter', '/chatter', t.chatter)}
       {traffic && <>
         <p className="side-section">{t.traffic}</p>

@@ -1,8 +1,9 @@
 import 'server-only';
 import { createAdminClient } from '@/lib/supabase/server';
-import { getChatMessages, getFan, listAccounts, listAutoMessageCampaigns, listMembers, listUserMetrics, listSubscriptions, listTransactions, type OmAccount } from '@/lib/om';
+import { getChatMessages, getFan, getFanNotes, listAccounts, listActiveFans, listAutoMessageCampaigns, listMassMessages, listMembers, listPriorityCampaigns, listUserMetrics, listSubscriptions, listTransactions, markChatUnread, type OmAccount } from '@/lib/om';
 import { dayRangeUtc } from '@/lib/time';
-import { computeWelcomeStatus } from '@/lib/welcome';
+import { computeChatState, computeWelcomeStatus } from '@/lib/welcome';
+import { checkNotes, parseNotesTemplate } from '@/lib/targets';
 
 type Db = ReturnType<typeof createAdminClient>;
 
@@ -129,6 +130,7 @@ export async function refreshWelcomeStatus(db: Db, hours = newSubWindowHours(), 
 
   let checked = 0;
   let postponed = 0;
+  let restoredUnread = 0;
   const errors: string[] = [];
   await Promise.all([...byAccount.entries()].map(async ([accountId, list]) => {
     for (const s of list) {
@@ -136,6 +138,21 @@ export async function refreshWelcomeStatus(db: Db, hours = newSubWindowHours(), 
       try {
         const messages = await getChatMessages(accountId, s.fan_id);
         const r = computeWelcomeStatus(s.subscribed_at, messages);
+        const chat = computeChatState(messages);
+        // Der Abruf hat den Chat auf OnlyFans als gelesen markiert: schrieb der Fan zuletzt, wieder auf ungelesen setzen,
+        // damit die Nachricht in der Ungelesen-Liste der Chatter bleibt (Empfehlung der OnlyMonsters-Doku).
+        if (chat.fanWroteLast) {
+          await markChatUnread(accountId, s.fan_id).then(() => { restoredUnread++; },
+            e => { errors.push(`Ungelesen ${accountId}/${s.fan_id}: ${(e as Error).message}`); });
+        }
+        if (chat.lastFanMsgAt || chat.lastOurMsgAt) {
+          await check(db.from('bt_chat_state').upsert({
+            om_account_id: accountId, fan_id: s.fan_id,
+            last_fan_msg_at: chat.lastFanMsgAt, last_our_msg_at: chat.lastOurMsgAt,
+            last_ppv_sent_at: chat.lastPpvSentAt, last_ppv_price: chat.lastPpvPrice,
+            updated_at: new Date().toISOString(),
+          }, { onConflict: 'om_account_id,fan_id' }), 'Chat-Stand speichern');
+        }
         await check(db.from('bt_welcome_status').upsert({
           om_account_id: accountId,
           fan_id: s.fan_id,
@@ -146,6 +163,8 @@ export async function refreshWelcomeStatus(db: Db, hours = newSubWindowHours(), 
           first_fan_reply_at: r.firstFanReplyAt,
           last_outgoing_at: r.lastOutgoingAt,
           last_chatter_id: r.lastChatterId,
+          followups: r.followups,
+          last_fan_msg_at: r.lastFanMsgAt,
           checked_at: new Date().toISOString(),
         }, { onConflict: 'om_account_id,fan_id' }), 'Welcome-Status speichern');
         if (!named.has(`${accountId}:${s.fan_id}`)) {
@@ -162,7 +181,7 @@ export async function refreshWelcomeStatus(db: Db, hours = newSubWindowHours(), 
       }
     }
   }));
-  return { checked, postponed, skippedReplied: latest.size - todo.length, errors };
+  return { checked, postponed, restoredUnread, skippedReplied: latest.size - todo.length, errors };
 }
 
 // Chatter-Kennzahlen je Kalendertag (APP_TIMEZONE); der laufende Tag wird bei jedem Sync überschrieben.
@@ -217,6 +236,119 @@ export async function snapshotAutoMessages(db: Db, accounts: OmAccount[]) {
   return { saved, errors };
 }
 
+
+// Mass Messages und Priority-Kampagnen: Zahlen ändern sich noch Tage nach dem Versand, daher 45 Tage neu laden.
+export async function syncMassMessages(db: Db, accounts: OmAccount[], days = 45) {
+  const since = new Date(Date.now() - days * 86400_000).toISOString();
+  const errors: string[] = [];
+  let saved = 0;
+  await Promise.all(accounts.map(async account => {
+    try {
+      const [mass, priority] = await Promise.all([listMassMessages(account.id, since), listPriorityCampaigns(account.id)]);
+      const now = new Date().toISOString();
+      const rows = [
+        ...mass.filter(m => m.id && m.status !== 'scheduled').map(m => ({
+          om_account_id: account.id, kind: 'mass', id: String(m.id), name: null,
+          text: m.message?.text ?? null, price_gross: num(m.message?.price_gross), status: m.status ?? null,
+          created_at: m.created_at ?? null, created_by_id: m.created_by?.id != null ? String(m.created_by.id) : null,
+          targeted: null, sent: num(m.stats?.sent_messages_count), viewed: num(m.stats?.viewed_messages_count), replied: null,
+          purchased: num(m.stats?.purchased_messages_count), purchased_gross: num(m.stats?.purchased_amount_gross), synced_at: now,
+        })),
+        ...priority.filter(c => c.id && c.status !== 'scheduled').map(c => {
+          const first = [...(c.messages ?? [])].sort((a, b) => (a.step ?? 0) - (b.step ?? 0))[0];
+          return {
+            om_account_id: account.id, kind: 'priority', id: String(c.id), name: c.name ?? null,
+            text: first?.text ?? null, price_gross: num(first?.price_gross), status: c.status ?? null,
+            created_at: c.created_at ?? null, created_by_id: c.created_by?.id != null ? String(c.created_by.id) : null,
+            targeted: num(c.targeted_recipients_count), sent: num(c.stats?.sent_messages_count), viewed: null,
+            replied: num(c.stats?.replied_messages_count), purchased: num(c.stats?.purchased_messages_count),
+            purchased_gross: num(c.stats?.purchased_amount_gross), synced_at: now,
+          };
+        }),
+      ];
+      for (let i = 0; i < rows.length; i += 500) {
+        await check(db.from('bt_mass_messages').upsert(rows.slice(i, i + 500), { onConflict: 'om_account_id,kind,id' }), 'Mass Messages speichern');
+      }
+      saved += rows.length;
+    } catch (e) {
+      errors.push(`Mass Messages ${account.username ?? account.id}: ${(e as Error).message}`);
+    }
+  }));
+  return { saved, errors };
+}
+
+// Historie nachladen (Transaktionen und Abos), damit Fan-Ausgaben und „alter / neuer Sub“ stimmen.
+// Pro Lauf und Creator ein Stück von `chunkDays` Tagen zurück, bis `maxDays` erreicht sind. Stand in bt_sync_state.
+export const HISTORY_DAYS = 365;
+export async function backfillHistory(db: Db, accounts: OmAccount[], deadline: number, chunkDays = 30, maxDays = HISTORY_DAYS) {
+  const errors: string[] = [];
+  const done: Record<string, string> = {};
+  const limit = Date.now() - maxDays * 86400_000;
+  for (const account of accounts) {
+    if (Date.now() > deadline) break;
+    const key = `history:${account.id}`;
+    try {
+      const { data } = await db.from('bt_sync_state').select('value').eq('key', key).maybeSingle();
+      const earliest = Date.parse((data?.value as { earliest?: string } | null)?.earliest ?? '') || Date.now() - 30 * 86400_000;
+      if (earliest <= limit) continue;
+      const start = Math.max(limit, earliest - chunkDays * 86400_000);
+      await syncAccountRange(db, account, new Date(start).toISOString(), new Date(earliest).toISOString());
+      const value = { earliest: new Date(start).toISOString(), complete: start <= limit };
+      await check(db.from('bt_sync_state').upsert({ key, value, updated_at: new Date().toISOString() }, { onConflict: 'key' }), 'Stand speichern');
+      done[account.username ?? String(account.id)] = value.earliest.slice(0, 10);
+    } catch (e) {
+      errors.push(`Historie ${account.username ?? account.id}: ${(e as Error).message}`);
+    }
+  }
+  return { done, errors };
+}
+
+// Fans mit Chat-Aktivität (2 Tage) je Creator, für die Fan-Prioritätenliste.
+export async function syncActiveFans(db: Db, accounts: OmAccount[]) {
+  await Promise.all(accounts.map(async account => {
+    const ids = await listActiveFans(account.id);
+    await check(db.from('bt_sync_state').upsert({ key: `active_fans:${account.id}`, value: { at: new Date().toISOString(), fan_ids: ids.slice(0, 5000) }, updated_at: new Date().toISOString() }, { onConflict: 'key' }), 'Aktive Fans speichern');
+  }));
+}
+
+export async function loadSetting<T = unknown>(db: Db, key: string): Promise<T | null> {
+  const { data } = await db.from('bt_settings').select('value').eq('key', key).maybeSingle();
+  return (data?.value as T | undefined) ?? null;
+}
+
+// Notes-Prüfung: neue Subs der letzten 7 Tage, die geantwortet haben (mit ihnen wird gechattet), höchstens alle 6 Stunden.
+export async function checkNewSubNotes(db: Db, deadline: number) {
+  const fields = parseNotesTemplate(await loadSetting(db, 'notes_template'));
+  const since = new Date(Date.now() - 7 * 86400_000).toISOString();
+  const { data: replied } = await check(db.from('bt_welcome_status').select('om_account_id, fan_id').eq('status', 'replied').gte('subscribed_at', since), 'Welcome lesen');
+  const { data: checks } = await check(db.from('bt_fan_notes_check').select('om_account_id, fan_id, checked_at, filled, missing').gte('checked_at', new Date(Date.now() - 6 * 3600_000).toISOString()), 'Notes-Prüfung lesen');
+  const fresh = new Set((checks ?? []).map(c => `${c.om_account_id}:${c.fan_id}`));
+  const todo = (replied ?? []).filter(r => !fresh.has(`${r.om_account_id}:${r.fan_id}`));
+  let checked = 0;
+  const errors: string[] = [];
+  const byAccount = new Map<number, typeof todo>();
+  for (const r of todo) byAccount.set(r.om_account_id, [...(byAccount.get(r.om_account_id) ?? []), r]);
+  await Promise.all([...byAccount.entries()].map(async ([accountId, list]) => {
+    for (const r of list) {
+      if (Date.now() > deadline) return;
+      try {
+        await new Promise(res => setTimeout(res, 350));
+        const notes = await getFanNotes(accountId, r.fan_id);
+        const result = checkNotes(notes, fields);
+        await check(db.from('bt_fan_notes_check').upsert({
+          om_account_id: accountId, fan_id: r.fan_id, filled: result.filled, missing: result.missing, note_count: notes.length,
+          checked_at: new Date().toISOString(),
+        }, { onConflict: 'om_account_id,fan_id' }), 'Notes-Prüfung speichern');
+        checked++;
+      } catch (e) {
+        errors.push(`Notes ${accountId}/${r.fan_id}: ${(e as Error).message}`);
+        if (errors.length > 20) return;
+      }
+    }
+  }));
+  return { checked, open: todo.length - checked, errors };
+}
+
 type Defer = (task: () => Promise<void>) => void;
 
 // defer: langsame Teile (Welcome-Kampagnen, Chat-Prüfung mit 1 Abruf/Sekunde) laufen nach der Antwort weiter,
@@ -258,13 +390,22 @@ export async function runSync(kind: 'cron' | 'manual', days: number, defer?: Def
   }
 
   const slow = async () => {
+    // Vercel beendet die Funktion nach 300 s: alles hier muss vorher fertig sein.
+    const deadline = Date.now() + 270_000;
     try {
-      const campaigns = await snapshotAutoMessages(db, accounts);
+      const [campaigns, mass] = await Promise.all([snapshotAutoMessages(db, accounts), syncMassMessages(db, accounts), syncActiveFans(db, accounts).catch(e => { errors.push(`Aktive Fans: ${(e as Error).message}`); })]);
       detail.welcomeCampaigns = campaigns.saved;
-      errors.push(...campaigns.errors);
-      const welcome = await refreshWelcomeStatus(db);
-      detail.welcome = { checked: welcome.checked, postponed: welcome.postponed, skippedReplied: welcome.skippedReplied };
-      errors.push(...welcome.errors);
+      detail.massMessages = mass.saved;
+      errors.push(...campaigns.errors, ...mass.errors);
+      const welcome = await refreshWelcomeStatus(db, undefined, Math.min(170_000, deadline - Date.now() - 80_000));
+      detail.welcome = { checked: welcome.checked, postponed: welcome.postponed, restoredUnread: welcome.restoredUnread, skippedReplied: welcome.skippedReplied };
+      errors.push(...welcome.errors.slice(0, 20));
+      const notes = await checkNewSubNotes(db, Math.min(deadline - 40_000, Date.now() + 40_000));
+      detail.notes = { checked: notes.checked, open: notes.open };
+      errors.push(...notes.errors.slice(0, 10));
+      const history = await backfillHistory(db, accounts, deadline - 30_000);
+      detail.history = history.done;
+      errors.push(...history.errors);
     } catch (e) {
       errors.push((e as Error).message);
     }

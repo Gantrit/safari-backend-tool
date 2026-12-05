@@ -33,6 +33,8 @@ export async function POST(request: Request) {
 
   const db = createAdminClient();
   await db.from('bt_webhook_events').insert({ type: event.type ?? 'unknown', payload: event });
+  // Zeigt im Tool, ob der Webhook ankommt (Alarme „Fan wartet“ sind nur damit live).
+  await db.from('bt_sync_state').upsert({ key: 'webhook:last', value: { at: new Date().toISOString(), type: event.type ?? 'unknown' }, updated_at: new Date().toISOString() }, { onConflict: 'key' });
 
   const creatorFor = async (account: Account | undefined) => {
     if (!account?.platform_account_id || !account.platform) return null;
@@ -72,6 +74,18 @@ export async function POST(request: Request) {
     if (accountId && m?.fan_id) {
       const fanId = String(m.fan_id);
       await saveFan(accountId, fanId, m.fan_username, m.fan_custom_name);
+      // Chat-Stand für Alarme („Fan wartet seit X Min.“): wer schrieb zuletzt.
+      const fromFan = String(m.from_id) === fanId;
+      const at = m.created_at || new Date().toISOString();
+      const { data: state } = await db.from('bt_chat_state').select('last_fan_msg_at, last_our_msg_at')
+        .eq('om_account_id', accountId).eq('fan_id', fanId).maybeSingle();
+      const later = (a: string | null | undefined) => !a || Date.parse(at) > Date.parse(a);
+      await db.from('bt_chat_state').upsert({
+        om_account_id: accountId, fan_id: fanId,
+        last_fan_msg_at: fromFan && later(state?.last_fan_msg_at) ? at : state?.last_fan_msg_at ?? null,
+        last_our_msg_at: !fromFan && later(state?.last_our_msg_at) ? at : state?.last_our_msg_at ?? null,
+        updated_at: new Date().toISOString(),
+      }, { onConflict: 'om_account_id,fan_id' });
       const { data: status } = await db.from('bt_welcome_status').select('status, subscribed_at, welcome_sent_at')
         .eq('om_account_id', accountId).eq('fan_id', fanId).maybeSingle();
       if (status && status.status !== 'replied' && Date.parse(m.created_at) >= Date.parse(status.subscribed_at) - 120_000) {

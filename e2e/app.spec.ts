@@ -5,6 +5,11 @@ import type { Page } from '@playwright/test';
 test.skip(!hasLogin, 'E2E_EMAIL / E2E_PASSWORD not set');
 
 const PAGES = [
+  { path: '/insights', nav: 'Insights', refresh: true },
+  { path: '/alerts', nav: 'Alerts', refresh: true },
+  { path: '/fans', nav: 'Fan Priority', refresh: true },
+  { path: '/messages', nav: 'Mass Messages', refresh: true },
+  { path: '/revenue', nav: 'Revenue & Conversion', refresh: true },
   { path: '/', nav: 'Overview', refresh: true },
   { path: '/subs', nav: 'New Subs', refresh: true },
   { path: '/welcome', nav: 'Welcome Messages', refresh: true },
@@ -74,7 +79,7 @@ async function clickAllRanges(page: Page, path: string) {
 for (const p of PAGES) {
   test(`${p.nav}: filters and calendar`, async ({ page }) => {
     await visit(page, p.path);
-    await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: p.nav })).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: p.nav, exact: true })).toHaveAttribute('aria-current', 'page');
     await expect(rangeBox(page)).toBeVisible();
     await expect(main(page).getByRole('button', { name: 'Refresh now' })).toHaveCount(p.refresh ? 1 : 0);
     await clickAllFilters(page, p.path);
@@ -86,8 +91,8 @@ test('sidebar navigation reaches every page', async ({ page }) => {
   await visit(page, '/');
   const nav = page.getByRole('navigation', { name: 'Main navigation' });
   for (const p of [...PAGES.slice(1), PAGES[0]]) {
-    await clickAndWait(page, nav.getByRole('link', { name: p.nav }), `sidebar → ${p.nav}`);
-    await expect(nav.getByRole('link', { name: p.nav })).toHaveAttribute('aria-current', 'page');
+    await clickAndWait(page, nav.getByRole('link', { name: p.nav, exact: true }), `sidebar → ${p.nav}`);
+    await expect(nav.getByRole('link', { name: p.nav, exact: true })).toHaveAttribute('aria-current', 'page');
   }
   const tracker = nav.getByRole('link', { name: /Social Tracker/ });
   await expect(tracker).toHaveAttribute('target', '_blank');
@@ -220,4 +225,96 @@ test('New Subs: breakdown and fan list add up', async ({ page }) => {
   const allFilter = main(page).locator('.fan-step a', { hasText: /^All new subs \d+/ });
   expect(Number((await allFilter.innerText()).replace(/\D/g, ''))).toBe(total);
   if (total <= 300) await expect(main(page).locator('details tbody tr.fan-row')).toHaveCount(total);
+});
+
+test('Insights: findings with plain-English action and working links', async ({ page }) => {
+  await visit(page, '/insights?range=7d');
+  const findings = main(page).locator('.finding');
+  const n = await findings.count();
+  test.skip(n === 0, 'no findings for this range');
+  await expect(findings.first().locator('.pill')).toHaveText(/Under target|Check|On target/);
+  await expect(findings.first().locator('p')).not.toBeEmpty();
+  const link = findings.first().getByRole('link', { name: /Open/ });
+  await clickAndWait(page, link, 'insights → first finding');
+  await expect(page).not.toHaveURL(/\/insights/);
+});
+
+test('Alerts: sections, counters jump to their list', async ({ page }) => {
+  await visit(page, '/alerts?range=7d');
+  for (const id of ['waiting', 'welcome', 'followup', 'whales', 'notes']) await expect(main(page).locator(`section#${id}`)).toBeVisible();
+  await expect(main(page).locator('#summary .summary-line')).toContainText('new subs');
+  await main(page).locator('a.kpi[href="#waiting"]').click();
+  await expect(page).toHaveURL(/#waiting$/);
+  if (process.env.E2E_MOCK === '1') {
+    // Testdaten: Fan 5002 wartet 12 Min. (rot), 5003 nach einem PPV 7 Min.; 5030 wurde beantwortet.
+    await expect(main(page).locator('#waiting tr[data-alert="fan_waiting"]')).toHaveCount(1);
+    await expect(main(page).locator('#waiting tr[data-alert="ppv_waiting"]')).toHaveCount(1);
+    await expect(main(page).locator('#whales tbody tr')).toHaveCount(1);
+    await expect(main(page).locator('#waiting').getByRole('button', { name: 'Copy chat link' }).first()).toBeVisible();
+  }
+});
+
+test('Fan Priority: waiting fans first, segment filters narrow the list', async ({ page }) => {
+  await visit(page, '/fans');
+  const rows = main(page).locator('tbody tr[data-segment]');
+  if (process.env.E2E_MOCK === '1') {
+    await expect(rows.first().locator('.pill.level-bad')).toContainText('waiting');
+    await clickAndWait(page, main(page).locator('.segmented a', { hasText: /^Whales$/ }), 'fans → whales');
+    await expect(main(page).locator('tbody tr[data-segment]')).toHaveCount(1);
+    await expect(main(page).locator('tbody tr[data-segment="whale"]')).toHaveCount(1);
+    await clickAndWait(page, main(page).locator('.segmented a', { hasText: 'Big spenders without PPV' }), 'fans → no PPV');
+    await expect(main(page).locator('tbody tr[data-segment]')).toHaveCount(1);
+  }
+  await clickAndWait(page, main(page).locator('.segmented a', { hasText: /^Buyers$/ }), 'fans → buyers');
+  const n = await main(page).locator('tbody tr[data-segment]').count();
+  if (n) await expect(main(page).locator('tbody tr[data-segment]:not([data-segment="buyer"])')).toHaveCount(0);
+});
+
+test('Mass Messages: sort options re-order the ranking', async ({ page }) => {
+  await visit(page, '/messages?range=7d');
+  const rows = main(page).locator('section.card').first().locator('tbody tr');
+  test.skip((await rows.count()) < 2, 'fewer than 2 mass messages');
+  const revenue = async () => (await rows.locator('td:nth-child(10)').allInnerTexts()).map(v => Number(v.replace(/[^\d.]/g, '')) || 0);
+  const best = await revenue();
+  expect(best, 'sorted by revenue').toEqual([...best].sort((a, b) => b - a));
+  await clickAndWait(page, main(page).locator('.segmented a', { hasText: 'Weakest' }), 'messages → weakest');
+  const worst = await revenue();
+  expect(worst, 'weakest first').toEqual([...worst].sort((a, b) => a - b));
+});
+
+test('Revenue: sources add up to the total, cohorts per week', async ({ page }) => {
+  await visit(page, '/revenue?range=7d');
+  await expect(main(page).locator('#newsubs')).toBeVisible();
+  await expect(main(page).locator('#cohorts table')).toBeVisible();
+  const rows = main(page).locator('.two-col .card').first().locator('tbody tr');
+  const n = await rows.count();
+  const money = (s: string) => Number(s.replace(/[^\d.]/g, '')) || 0;
+  let sum = 0;
+  for (let i = 0; i < n - 1; i++) sum += money(await rows.nth(i).locator('td').nth(1).innerText());
+  const total = money(await rows.nth(n - 1).locator('td').nth(1).innerText());
+  expect(Math.abs(sum - total), 'sources = total (rounding)').toBeLessThanOrEqual(n);
+});
+
+test('Chatters: column picker hides and restores columns, choice survives reload', async ({ page }) => {
+  await visit(page, '/chatter?range=7d');
+  const table = main(page).locator('section.card table').last();
+  test.skip((await table.locator('tbody tr').count()) === 0, 'no chatter data');
+  const picker = main(page).getByRole('button', { name: /^Columns/ });
+  const before = await table.locator('thead th').count();
+  await picker.click();
+  const box = main(page).getByRole('dialog', { name: 'Columns' });
+  await box.getByLabel('Messages', { exact: true }).uncheck();
+  await box.getByLabel('AI messages').check();
+  await expect(table.locator('thead th')).toHaveCount(before);
+  await expect(table.locator('thead th', { hasText: 'AI messages' })).toHaveCount(1);
+  await page.reload();
+  await settled(page);
+  await expect(main(page).locator('section.card table').last().locator('thead th', { hasText: 'AI messages' })).toHaveCount(1);
+  await main(page).getByRole('button', { name: /^Columns/ }).click();
+  await main(page).getByRole('dialog', { name: 'Columns' }).getByRole('button', { name: 'Default columns' }).click();
+  await expect(main(page).getByRole('dialog', { name: 'Columns' })).toHaveCount(0);
+  await expect(main(page).locator('section.card table').last().locator('thead th', { hasText: 'AI messages' })).toHaveCount(0);
+  // Sortieren per Klick auf die Spaltenüberschrift
+  await main(page).locator('section.card table').last().getByRole('button', { name: /^Avg response/ }).click();
+  await expect(main(page).locator('section.card table').last().getByRole('button', { name: /^Avg response ↓/ })).toBeVisible();
 });

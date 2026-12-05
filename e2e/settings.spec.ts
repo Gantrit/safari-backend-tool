@@ -69,7 +69,7 @@ test('invite: validation, new person, existing login, duplicate', async ({ page,
 
   // Chatter ohne Seiten geht nicht.
   await form.getByLabel('Email').fill('new.chatter@test.local');
-  for (const p of ['Overview', 'New Subs', 'Welcome Messages', 'Chatters']) await form.getByLabel(p).uncheck();
+  for (const p of ['Alerts', 'Overview', 'New Subs', 'Welcome Messages', 'Fan Priority', 'Chatters']) await form.getByLabel(p, { exact: true }).uncheck();
   await form.getByRole('button', { name: 'Send invite' }).click();
   await expect(status).toHaveText('Tick at least one page.');
 
@@ -111,7 +111,11 @@ test('rights: chatter sees only allowed pages, Traffic can be unlocked, access r
   await expect(nav(cp).getByRole('link', { name: 'New Subs' })).toBeVisible();
   await expect(nav(cp).getByRole('link', { name: 'Social Media' })).toHaveCount(0);
   await expect(nav(cp).getByRole('link', { name: 'Settings' })).toHaveCount(0);
-  for (const path of ['/traffic', '/settings']) {
+  // Chatter: Alarme und Fan-Priorität ja, Insights/Umsatz nur für Admins (oder per Häkchen).
+  await expect(nav(cp).getByRole('link', { name: 'Alerts' })).toBeVisible();
+  await expect(nav(cp).getByRole('link', { name: 'Fan Priority' })).toBeVisible();
+  await expect(nav(cp).getByRole('link', { name: 'Insights' })).toHaveCount(0);
+  for (const path of ['/traffic', '/settings', '/insights', '/revenue']) {
     await cp.goto(path);
     await expect(cp).toHaveURL(/denied=/);
     await expect(main(cp).getByRole('alert')).toContainText('no access');
@@ -172,4 +176,35 @@ test('rename, resend invite and remove a member', async ({ page }) => {
   await r.getByRole('button', { name: 'Remove' }).click();
   await r.getByRole('button', { name: 'Yes, remove' }).click();
   await expect(row(page, 'new.chatter@test.local')).toHaveCount(0);
+});
+
+test('targets: save, validate, reset; notes template', async ({ page }) => {
+  test.skip(!mock, 'changes settings: mock only (E2E_MOCK=1)');
+  await visit(page, '/settings#targets');
+  const form = main(page).getByRole('form', { name: 'Targets' });
+  const view = form.getByLabel('Mass message view rate, minimum');
+  await expect(view).toHaveValue('3');
+  await view.fill('150');
+  await form.getByRole('button', { name: 'Save targets' }).click();
+  // Der Browser blockt Werte außerhalb der Grenzen schon vor dem Senden (der Server prüft zusätzlich).
+  expect(await view.evaluate(el => (el as HTMLInputElement).validity.valid)).toBe(false);
+  await expect(form.getByRole('status')).toHaveCount(0);
+  await view.fill('0.5');
+  await form.getByRole('button', { name: 'Save targets' }).click();
+  await expect(form.getByRole('status')).toHaveText('Targets saved.');
+  await visit(page, '/messages?range=7d');
+  await expect(main(page).locator('.kpi', { hasText: 'View rate' })).toContainText('target 0.5 %');
+  await visit(page, '/settings#targets');
+  await main(page).getByRole('form', { name: 'Targets' }).getByRole('button', { name: 'Reset to defaults' }).click();
+  await expect(main(page).getByRole('form', { name: 'Targets' }).getByRole('status')).toHaveText('Targets saved.');
+  await page.reload();
+  await expect(main(page).getByRole('form', { name: 'Targets' }).getByLabel('Mass message view rate, minimum')).toHaveValue('3');
+
+  const notes = main(page).getByRole('form', { name: 'Notes template' });
+  const area = notes.getByLabel('Notes template');
+  await area.fill(`${await area.inputValue()}\nPet / Haustier`);
+  await notes.getByRole('button', { name: 'Save template' }).click();
+  await expect(notes.getByRole('status')).toHaveText('Template saved.');
+  await visit(page, '/alerts?range=7d');
+  await expect(main(page).locator('#notes')).toContainText('Pet');
 });

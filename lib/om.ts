@@ -170,3 +170,66 @@ export function getFanNotes(omAccountId: number, fanId: string, limit = 20) {
   return omGet<{ items?: OmFanNote[] }>(`/api/v0/accounts/${omAccountId}/fans/${encodeURIComponent(fanId)}/notes`, { limit })
     .then(d => d.items ?? []);
 }
+
+/**
+ * Setzt einen OnlyFans-Chat wieder auf ungelesen. Laut OnlyMonsters-Doku markiert jeder Abruf von
+ * GET …/chats/{fan}/messages den Chat auf OnlyFans als gelesen; OnlyMonsters empfiehlt, danach diesen Aufruf zu machen,
+ * damit die Nachricht des Fans in der Ungelesen-Liste der Chatter bleibt. Eigenes Limit: 1 Anfrage/Sekunde pro Account.
+ */
+export function markChatUnread(omAccountId: number, fanId: string) {
+  return perAccount(`unread:${omAccountId}`, async () => {
+    const url = new URL(`/api/v0/accounts/${omAccountId}/chats/${encodeURIComponent(fanId)}/mark-as-unread`, BASE_URL);
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const response = await fetch(url, { method: 'POST', headers: { 'x-om-auth-token': apiKey(), Accept: 'application/json' }, cache: 'no-store' });
+      if (response.status === 204 || response.ok) return true;
+      // 429 und unbekannter Ausgang (502/504) dürfen laut Doku wiederholt werden (idempotent).
+      if ([429, 502, 504].includes(response.status)) { await sleep(1500 * (attempt + 1)); continue; }
+      throw new OmError(response.status, `OnlyMonsters HTTP ${response.status} für mark-as-unread`);
+    }
+    throw new OmError(502, 'mark-as-unread: OnlyMonsters antwortet nicht');
+  });
+}
+
+export type OmMassMessage = {
+  id: string; status?: string | null; created_at?: string | null; created_by?: { type?: string | null; id?: string | null } | null;
+  message?: { text?: string | null; price_gross?: number | null } | null;
+  stats?: { sent_messages_count?: number | null; viewed_messages_count?: number | null; purchased_messages_count?: number | null; purchased_amount_gross?: number | null } | null;
+};
+
+/** Mass Messages eines Accounts, neueste zuerst, bis `since` (Cursor = created_at des letzten Eintrags). */
+export async function listMassMessages(omAccountId: number, since: string, maxPages = 20) {
+  const items = new Map<string, OmMassMessage>();
+  let to: string | undefined;
+  for (let page = 0; page < maxPages; page++) {
+    const data = await omGet<{ items?: OmMassMessage[]; has_more?: boolean }>(`/api/v0/accounts/${omAccountId}/mass-messages`, { limit: 100, to });
+    const list = data.items ?? [];
+    for (const m of list) items.set(String(m.id), m);
+    const last = list.filter(m => m.created_at).at(-1)?.created_at;
+    if (!data.has_more || !last || last < since || last === to) break;
+    to = last;
+  }
+  return [...items.values()];
+}
+
+export type OmPriorityCampaign = {
+  id: string; name?: string | null; status?: string | null; created_at?: string | null; created_by?: { id?: string | null } | null;
+  messages?: { step?: number | null; text?: string | null; price_gross?: number | null }[] | null;
+  targeted_recipients_count?: number | null;
+  stats?: OmCampaignStats | null;
+};
+
+export async function listPriorityCampaigns(omAccountId: number) {
+  const items: OmPriorityCampaign[] = [];
+  for (let offset = 0; offset < 1000; offset += 100) {
+    const data = await omGet<{ items?: OmPriorityCampaign[]; has_more?: boolean }>(
+      `/api/v0/accounts/${omAccountId}/priority-mass-message-campaigns`, { limit: 100, offset, include_archived: 'false', text_format: 'plain' });
+    items.push(...(data.items ?? []));
+    if (!data.has_more) break;
+  }
+  return items;
+}
+
+/** Fan-IDs mit Chat-Aktivität in den letzten 2 Tagen (OnlyMonsters liefert keinen Online-Status). */
+export function listActiveFans(omAccountId: number) {
+  return omGet<{ fan_ids?: (string | number)[] }>(`/api/v0/accounts/${omAccountId}/fans`, { limit: 10000 }).then(d => (d.fan_ids ?? []).map(String));
+}

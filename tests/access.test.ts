@@ -2,8 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { allowedPages, canSee, checkChange, homeFor, normalizeEmail, normalizePages, type Member } from '../lib/access.ts';
 
-test('chatter sees backend pages by default, not traffic', () => {
-  assert.deepEqual(allowedPages({ role: 'chatter', pages: null }), ['overview', 'subs', 'welcome', 'chatter']);
+test('chatter sees backend pages, alerts and fans by default, not traffic, insights or revenue', () => {
+  assert.deepEqual(allowedPages({ role: 'chatter', pages: null }), ['alerts', 'overview', 'subs', 'welcome', 'fans', 'chatter']);
+  assert.equal(canSee({ role: 'chatter', pages: null }, 'insights'), false);
+  assert.equal(canSee({ role: 'chatter', pages: null }, 'revenue'), false);
   assert.equal(canSee({ role: 'chatter', pages: null }, 'traffic'), false);
 });
 
@@ -19,7 +21,7 @@ test('admin always sees everything', () => {
 });
 
 test('pages equal to the role default are stored as null', () => {
-  assert.equal(normalizePages('chatter', ['chatter', 'subs', 'welcome', 'overview']), null);
+  assert.equal(normalizePages('chatter', ['chatter', 'subs', 'welcome', 'overview', 'fans', 'alerts']), null);
   assert.deepEqual(normalizePages('chatter', ['traffic', 'bogus', 'subs']), ['subs', 'traffic']);
   assert.equal(normalizePages('admin', ['subs']), null);
 });

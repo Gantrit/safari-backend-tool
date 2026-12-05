@@ -18,6 +18,23 @@ aus der OnlyMonsters-API; OnlyFans wird nie direkt angesprochen.
   zum Einfügen im OnlyMonsters-Browser (Strg/⌘+L = „Open Location“); OnlyMonsters hat keinen öffentlichen Deep Link. Liefert OnlyMonsters
   später ein Link-Format (z. B. über „Copy Chat Link“), in Vercel `OM_CHAT_URL_TEMPLATE` setzen (Platzhalter `{fan_id}`, `{om_account_id}`,
   `{platform_account_id}`, `{username}`), dann öffnet der Button direkt.
+- **Insights** (Admin): vergleicht den Zeitraum (Standard 7 Tage) mit Zielwerten und dem Zeitraum davor und sagt in Klartext,
+  was unter Ziel liegt und was zu tun ist: Welcome-Antwortquote (Free/Trial-Erst-Abos), fehlende Welcome-Messages, Welcome gesehen ohne
+  Follow-up, Mass-Message-View-/Kaufquote, bestes/schwächstes Skript, Free/Trial → erster Kauf, Chatter-Antwortzeit, PPVs pro Schicht,
+  PPV-Kaufquote, Big Spender ohne PPV, Notiz-Vollständigkeit, Umsatzveränderung. Logik: `lib/insights.ts` (`buildFindings`), Tests in `tests/insights.test.ts`.
+- **Zielwerte** unter Settings (`bt_settings` key `targets`, Standardwerte in `lib/targets.ts`; ★ = von Tan vorgegeben). Dort auch die
+  **Notiz-Vorlage** (ein Feld pro Zeile, Synonyme mit „/“) und „Fan-Historie laden“.
+- **Alerts** (auch Chatter): Fans, die warten (nach PPV eigener Schwellwert), Welcome-Message nicht raus, gesehen ohne Follow-up,
+  Big Spender ohne PPV, unvollständige Notizen; oben die Tageserinnerung „X neue Subs · Y geantwortet · Z mit Notizen“.
+  „Fan wartet“ ist nur mit dem OnlyMonsters-Webhook `chat.message` live (Seite zeigt einen Hinweis, wenn keiner ankommt).
+- **Fan Priority** (auch Chatter): automatische Segmente (Wale, Big Spender, Käufer, Free/Trial ohne Kauf, Nicht-Käufer) aus
+  `bt_fan_summary` (View über Transaktionen und Abos), Prioritätenliste: wartende Fans zuerst, dann Ausgaben, aktive Chats
+  (OnlyMonsters `GET /accounts/{id}/fans` = Chat-Aktivität 2 Tage) und Big Spender ohne PPV.
+- **Mass Messages**: Mass Messages und Priority-Kampagnen aus OnlyMonsters (`bt_mass_messages`), gesendet → gesehen → gekauft,
+  Ranking nach Umsatz/Kaufquote/View-Rate/schwächste, wochenweise je Creator.
+- **Revenue & Conversion**: Umsatz nach Quelle × neue/alte Subs (neu = erstes Abo ≤ 30 Tage vor der Zahlung), Top-Spender,
+  Neue-Subscriber-Analyse (Kaufquote, Big/Low Spender, noch abonniert, Median bis zum ersten Kauf) und Wochen-Kohorten Free/Trial → erster Kauf.
+- **Chatters**: Tabelle mit Spaltenwahl (im Browser gespeichert) und Sortierung; rot = außerhalb des Zielwerts.
 - Abgleich: täglicher Vercel-Cron, Button „Jetzt aktualisieren“ und Live-Webhooks von OnlyMonsters
 
 ## Zeiträume, Sprache, Geschwindigkeit
@@ -40,12 +57,21 @@ aus der OnlyMonsters-API; OnlyFans wird nie direkt angesprochen.
 
 Logik: `lib/welcome.ts`, Tests: `tests/welcome.test.ts`.
 
+**Wichtig (OnlyMonsters-Doku):** `GET …/chats/{fan}/messages` markiert einen OnlyFans-Chat als gelesen. Schrieb der Fan zuletzt,
+setzt der Sync den Chat danach per `POST …/chats/{fan}/mark-as-unread` wieder auf ungelesen, damit er in der Ungelesen-Liste
+der Chatter bleibt. Gelesen werden nur Chats neuer Subs, die noch nicht geantwortet haben.
+
+Der Sync speichert außerdem pro Chat den Stand (`bt_chat_state`: letzte Fan-Nachricht, letzte eigene Nachricht, letzter PPV),
+die Follow-ups nach der Welcome-Message, Mass Messages (45 Tage), aktive Fans, die Notiz-Prüfung neuer Subs mit Antwort
+(`bt_fan_notes_check`, höchstens alle 6 Std.) und lädt pro Lauf 30 Tage Historie (Transaktionen, Abos) nach, bis ein Jahr erreicht ist
+(`bt_sync_state` key `history:{account}`).
+
 ## Einrichtung
 
 Supabase läuft im Projekt des Social Trackers mit (Free-Plan erlaubt nur 2 aktive Projekte;
 das To-Do-Projekt ist pausiert). Alle Tabellen und Funktionen tragen das Präfix `bt_`.
 
-1. **Supabase (Social-Tracker-Projekt)** → SQL Editor → die Dateien in `supabase/migrations/` der Reihe nach ausführen (001, 002, …). 001–003 sind seit 04.12.2026 eingespielt; 004 (Seitenrechte, Settings) vor dem Deploy einspielen.
+1. **Supabase (Social-Tracker-Projekt)** → SQL Editor → die Dateien in `supabase/migrations/` der Reihe nach ausführen (001, 002, …). 001–005 sind eingespielt (005 = Insights/Alarme am 05.12.2026).
    (bereits eingespielt am 03.12.2026).
 2. Team eintragen (Admins aus dem Tracker sind schon drin):
    ```sql
