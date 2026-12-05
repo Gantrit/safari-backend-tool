@@ -8,6 +8,7 @@ export type OmMessage = {
   is_sent_by_me: boolean;
   is_new?: boolean | null;
   created_at: string;
+  price?: number | null;
   sender?: { type?: string | null; user_id?: string | number | null } | null;
 };
 
@@ -20,7 +21,36 @@ export type WelcomeResult = {
   firstFanReplyAt: string | null;
   lastOutgoingAt: string | null;
   lastChatterId: number | null;
+  /** Nachrichten von uns nach der Welcome-Message (Follow-ups); null ohne Welcome-Message. */
+  followups: number | null;
+  lastFanMsgAt: string | null;
 };
+
+export type ChatState = {
+  lastFanMsgAt: string | null;
+  lastOurMsgAt: string | null;
+  lastPpvSentAt: string | null;
+  lastPpvPrice: number | null;
+  /** Letzte Nachricht stammt vom Fan: nach dem Abruf (der den Chat auf OnlyFans als gelesen markiert) wieder auf ungelesen setzen. */
+  fanWroteLast: boolean;
+};
+
+/** Stand des ganzen Chats (alle abgerufenen Nachrichten, nicht nur seit dem Abo). */
+export function computeChatState(messages: OmMessage[]): ChatState {
+  const sorted = messages
+    .filter(m => Number.isFinite(Date.parse(m.created_at)))
+    .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
+  const lastFan = [...sorted].reverse().find(m => !m.is_sent_by_me);
+  const lastOur = [...sorted].reverse().find(m => m.is_sent_by_me);
+  const lastPpv = [...sorted].reverse().find(m => m.is_sent_by_me && Number(m.price) > 0);
+  return {
+    lastFanMsgAt: lastFan?.created_at ?? null,
+    lastOurMsgAt: lastOur?.created_at ?? null,
+    lastPpvSentAt: lastPpv?.created_at ?? null,
+    lastPpvPrice: lastPpv ? Number(lastPpv.price) : null,
+    fanWroteLast: sorted.length > 0 && !sorted[sorted.length - 1].is_sent_by_me,
+  };
+}
 
 // Nachrichten kurz vor dem Abo-Zeitstempel mitzählen (Uhren von OF und OM laufen nicht exakt gleich).
 const CLOCK_SKEW_MS = 2 * 60 * 1000;
@@ -52,6 +82,8 @@ export function computeWelcomeStatus(subscribedAt: string, messages: OmMessage[]
     firstFanReplyAt: incoming[0]?.created_at ?? null,
     lastOutgoingAt: lastOutgoing?.created_at ?? null,
     lastChatterId: chatterId !== null && Number.isFinite(chatterId) ? chatterId : null,
+    followups: welcome ? outgoing.filter(m => m !== welcome && Date.parse(m.created_at) >= Date.parse(welcome.created_at)).length : null,
+    lastFanMsgAt: incoming.at(-1)?.created_at ?? null,
   };
 }
 

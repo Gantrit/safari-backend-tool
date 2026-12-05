@@ -1,6 +1,7 @@
 // Texte der Oberfläche. Englisch ist die Hauptsprache, Deutsch bleibt als Übersetzung erhalten.
 // Sprache kommt aus dem Cookie "lang" (Umschalter folgt), Standard: en.
 import type { RangeKey } from './range.ts';
+import type { PageKey } from './access.ts';
 
 export type Lang = 'en' | 'de';
 export const LANGS: Lang[] = ['en', 'de'];
@@ -37,6 +38,7 @@ const en = {
     main: 'Main navigation', backend: 'Backend', traffic: 'Traffic', overview: 'Overview', subs: 'New Subs',
     welcome: 'Welcome Messages', chatter: 'Chatters', social: 'Social Media', tracker: 'Social Tracker ↗',
     phoneFarm: 'Phone Farm', soon: 'soon', phoneFarmHint: 'Phone Farm link coming soon', admin: 'Admin', settings: 'Settings',
+    insights: 'Insights', alerts: 'Alerts', fans: 'Fan Priority', messages: 'Mass Messages', revenue: 'Revenue & Conversion', work: 'Work',
   },
   range: {
     labels: {
@@ -111,6 +113,7 @@ const en = {
     messages: 'Messages sent', activeChatters: 'Active chatters',
     perDay: 'Revenue per day', perChatter: 'Per chatter',
     cols: { chatter: 'Chatter', revenue: 'Revenue', perHour: 'Revenue / hour', shifts: 'Shifts', ppvSent: 'PPV sent', ppvSold: 'PPV sold', buyRate: 'Purchase rate', ppvRevenue: 'PPV revenue', avgPpv: 'Avg sold PPV', tips: 'Tips', messages: 'Messages', chats: 'Chats', response: 'Avg response' },
+    extraCols: { ppvPerShift: 'PPV / shift', perChat: 'Revenue / chat', ai: 'AI messages', templates: 'Templates', copied: 'Copied', words: 'Words / msg', freeMedia: 'Free media', unsent: 'Unsent', columns: 'Columns', resetCols: 'Default columns', sortHint: 'Click a column to sort. Red = outside target (Settings).' },
     footnote: (h: number) => `Source: OnlyMonsters Team Metrics. Revenue = sold PPV messages + sold posts + tips that OnlyMonsters attributes to the chatter. Revenue per hour = revenue ÷ (${h} h × days with activity). Purchase rate = PPV sold ÷ PPV sent (OnlyMonsters “PPV Open Rate”), it rises with fitting prices, good timing and warm chats. Avg response time counts replies within 60 minutes, like OnlyMonsters. Chats = fans the chatter wrote to personally. Chatters without activity in the range are hidden.`,
   },
   traffic: {
@@ -140,7 +143,7 @@ const en = {
     team: 'Team', invite: 'Invite someone', email: 'Email', name: 'Name', role: 'Role', pages: 'Pages', status: 'Status',
     roles: { admin: 'Admin', chatter: 'Chatter' } as Record<'admin' | 'chatter', string>,
     roleHints: { admin: 'sees everything, manages the team', chatter: 'sees the pages ticked below' } as Record<'admin' | 'chatter', string>,
-    pageNames: { overview: 'Overview', subs: 'New Subs', welcome: 'Welcome Messages', chatter: 'Chatters', traffic: 'Traffic' } as Record<'overview' | 'subs' | 'welcome' | 'chatter' | 'traffic', string>,
+    pageNames: { insights: 'Insights', alerts: 'Alerts', overview: 'Overview', subs: 'New Subs', welcome: 'Welcome Messages', fans: 'Fan Priority', messages: 'Mass Messages', revenue: 'Revenue & Conversion', chatter: 'Chatters', traffic: 'Traffic' } as Record<PageKey, string>,
     allPages: 'all pages', defaultPages: 'default', sendInvite: 'Send invite', sending: 'Sending…', save: 'Save', saving: 'Saving…', saved: 'Saved',
     active: 'Active', revoked: 'Access revoked', invited: 'Invited', you: 'you',
     revoke: 'Revoke access', restore: 'Give access again', remove: 'Remove', confirmRemove: 'Remove for good?', yesRemove: 'Yes, remove', cancel: 'Cancel', edit: 'Edit',
@@ -198,6 +201,7 @@ const de: Dict = {
     main: 'Hauptnavigation', backend: 'Backend', traffic: 'Traffic', overview: 'Overview', subs: 'Neue Subs',
     welcome: 'Welcome-Messages', chatter: 'Chatter', social: 'Social Media', tracker: 'Social Tracker ↗',
     phoneFarm: 'Phone Farm', soon: 'bald', phoneFarmHint: 'Kopplung mit der Phone Farm folgt', admin: 'Admin', settings: 'Einstellungen',
+    insights: 'Insights', alerts: 'Alarme', fans: 'Fan-Priorität', messages: 'Mass Messages', revenue: 'Umsatz & Conversion', work: 'Arbeit',
   },
   range: {
     labels: {
@@ -272,6 +276,7 @@ const de: Dict = {
     messages: 'Gesendete Nachrichten', activeChatters: 'Aktive Chatter',
     perDay: 'Umsatz pro Tag', perChatter: 'Pro Chatter',
     cols: { chatter: 'Chatter', revenue: 'Umsatz', perHour: 'Umsatz / Std.', shifts: 'Schichten', ppvSent: 'PPV gesendet', ppvSold: 'PPV verkauft', buyRate: 'Kaufquote', ppvRevenue: 'PPV-Umsatz', avgPpv: 'Ø verkaufter PPV', tips: 'Trinkgeld', messages: 'Nachrichten', chats: 'Chats', response: 'Ø Antwortzeit' },
+    extraCols: { ppvPerShift: 'PPV / Schicht', perChat: 'Umsatz / Chat', ai: 'KI-Nachrichten', templates: 'Vorlagen', copied: 'Kopiert', words: 'Wörter / Nachr.', freeMedia: 'Gratis-Medien', unsent: 'Zurückgezogen', columns: 'Spalten', resetCols: 'Standardspalten', sortHint: 'Spalte anklicken zum Sortieren. Rot = außerhalb des Zielwerts (Einstellungen).' },
     footnote: (h: number) => `Quelle: OnlyMonsters Team Metrics. Umsatz = verkaufte PPV-Nachrichten + verkaufte Posts + Trinkgeld, die OnlyMonsters dem Chatter zuordnet. Umsatz pro Stunde = Umsatz ÷ (${h} Std. × Tage mit Aktivität). Kaufquote = PPV verkauft ÷ PPV gesendet (OnlyMonsters „PPV Open Rate“); sie steigt mit passenden Preisen, gutem Timing und warmen Chats. Ø Antwortzeit zählt Antworten innerhalb 60 Minuten, wie OnlyMonsters. Chats = Fans, denen der Chatter selbst geschrieben hat. Chatter ohne Aktivität im Zeitraum sind ausgeblendet.`,
   },
   traffic: {
@@ -301,7 +306,7 @@ const de: Dict = {
     team: 'Team', invite: 'Jemanden einladen', email: 'E-Mail', name: 'Name', role: 'Rolle', pages: 'Seiten', status: 'Status',
     roles: { admin: 'Admin', chatter: 'Chatter' },
     roleHints: { admin: 'sieht alles, verwaltet das Team', chatter: 'sieht die unten angehakten Seiten' },
-    pageNames: { overview: 'Overview', subs: 'Neue Subs', welcome: 'Welcome-Messages', chatter: 'Chatter', traffic: 'Traffic' },
+    pageNames: { insights: 'Insights', alerts: 'Alarme', overview: 'Overview', subs: 'Neue Subs', welcome: 'Welcome-Messages', fans: 'Fan-Priorität', messages: 'Mass Messages', revenue: 'Umsatz & Conversion', chatter: 'Chatter', traffic: 'Traffic' },
     allPages: 'alle Seiten', defaultPages: 'Standard', sendInvite: 'Einladung senden', sending: 'Sendet…', save: 'Speichern', saving: 'Speichert…', saved: 'Gespeichert',
     active: 'Aktiv', revoked: 'Zugang entzogen', invited: 'Eingeladen', you: 'du',
     revoke: 'Zugang entziehen', restore: 'Zugang wieder geben', remove: 'Entfernen', confirmRemove: 'Endgültig entfernen?', yesRemove: 'Ja, entfernen', cancel: 'Abbrechen', edit: 'Bearbeiten',

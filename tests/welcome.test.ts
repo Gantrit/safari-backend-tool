@@ -46,3 +46,21 @@ test('OnlyMonsters chat link template fills placeholders', async () => {
   assert.equal(omChatUrl('https://om.example/chat/{om_account_id}/{fan_id}?u={username}', v), 'https://om.example/chat/7/123?u=bob');
   assert.equal(omChatUrl('x/{username}', { ...v, username: null }), null);
 });
+
+test('follow-ups after the welcome message and chat state for alerts', async () => {
+  const { computeChatState } = await import('../lib/welcome.ts');
+  const msgs: OmMessage[] = [
+    me('2026-12-03T20:53:00Z', false),
+    { ...me('2026-12-03T21:10:00Z', false, 'chatter', '7'), price: 25 },
+    fan('2026-12-03T21:15:00Z'),
+  ];
+  const r = computeWelcomeStatus(sub, msgs);
+  assert.equal(r.followups, 1);
+  assert.equal(r.lastFanMsgAt, '2026-12-03T21:15:00Z');
+  const c = computeChatState(msgs);
+  assert.equal(c.fanWroteLast, true);
+  assert.equal(c.lastPpvSentAt, '2026-12-03T21:10:00Z');
+  assert.equal(c.lastPpvPrice, 25);
+  assert.equal(computeChatState(msgs.slice(0, 2)).fanWroteLast, false);
+  assert.equal(computeWelcomeStatus(sub, []).followups, null);
+});

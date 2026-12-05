@@ -244,3 +244,32 @@ tr.creator-row th .muted { font-weight: 600; margin-left: 8px; }
 .chat-actions code { font-size: 11px; user-select: all; word-break: break-all; }
 .invite-fields > .field .segmented { align-self: flex-start; }
 .team-table .segmented { flex-wrap: nowrap; }
+
+/* Insights, Alarme, Fan-Priorität */
+.findings { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.finding { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: start; padding: 12px 14px; border-radius: 10px; background: var(--surface2); border-left: 3px solid var(--border); }
+.finding.bad { border-left-color: var(--red); }
+.finding.warn { border-left-color: var(--amber); }
+.finding.ok { border-left-color: var(--green); }
+.finding p { margin: 4px 0 0; }
+.pill.level-bad { background: rgba(226,106,90,.15); color: var(--red); }
+.pill.level-warn { background: rgba(224,164,58,.15); color: var(--amber); }
+.pill.level-ok { background: rgba(52,201,122,.14); color: var(--green); }
+.pill.seg-whale { background: rgba(200,169,106,.2); color: var(--accent-soft); }
+.pill.seg-big { background: rgba(91,141,239,.15); color: var(--blue); }
+.pill.seg-buyer { background: rgba(52,201,122,.14); color: var(--green); }
+.pill.seg-trial { background: rgba(63,200,192,.14); color: var(--teal); }
+.pill.seg-nonbuyer { background: var(--surface2); color: var(--muted); }
+.summary-line { font-size: 15px; font-weight: 600; }
+.missing-list { display: flex; flex-wrap: wrap; gap: 4px; }
+.text-cell { max-width: 420px; white-space: normal; }
+.form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px 24px; }
+.form-grid fieldset { border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; margin: 0; }
+.form-grid legend { color: var(--accent); font-weight: 700; font-size: 12px; padding: 0 6px; }
+.target-row { display: grid; grid-template-columns: 1fr 96px 44px; gap: 8px; align-items: center; padding: 4px 0; }
+.target-row input { width: 100%; }
+.target-row.invalid input { border-color: var(--red); }
+.col-picker { position: relative; }
+.col-picker .menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; display: grid; gap: 6px; min-width: 220px; }
+@media (max-width: 720px) { .finding { grid-template-columns: 1fr; } }
+textarea { background: var(--surface2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; font: inherit; width: 100%; }

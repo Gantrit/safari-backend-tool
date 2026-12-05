@@ -52,6 +52,7 @@ function matches(row, col, expr) {
     case 'lt': ok = v != null && cmpVal(v, raw) < 0; break;
     case 'is': ok = raw === 'null' ? v == null : raw === 'true' ? v === true : v === false; break;
     case 'in': { const list = raw.replace(/^\(|\)$/g, '').split(',').map(s => s.replace(/^"|"$/g, '')); ok = list.some(x => cmpVal(v, x) === 0); break; }
+    case 'like': { const re = new RegExp(`^${raw.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/[*%]/g, '.*')}$`); ok = v != null && re.test(String(v)); break; }
     case 'cs': { const want = raw.replace(/^\{|\}$/g, '').split(','); ok = Array.isArray(v) && want.every(w => v.map(String).includes(w)); break; }
     default: ok = true;
   }
@@ -79,11 +80,15 @@ async function rest(req, res, table, params) {
   const wantsObject = (req.headers.accept || '').includes('vnd.pgrst.object');
   if (req.method === 'GET' || req.method === 'HEAD') {
     let rows = orderRows(filterRows(db[table], params), params.get('order'));
+    const total = rows.length;
     const offset = Number(params.get('offset') || 0);
     const limit = params.has('limit') ? Number(params.get('limit')) : undefined;
     rows = rows.slice(offset, limit === undefined ? undefined : offset + limit);
     if (wantsObject) return rows.length === 1 ? send(res, 200, rows[0]) : send(res, 406, { code: 'PGRST116', message: 'JSON object requested, multiple (or no) rows returned' });
-    return send(res, 200, rows, { 'content-range': `${offset}-${offset + rows.length - 1}/*` });
+    const counted = prefer.includes('count=exact');
+    const range = rows.length ? `${offset}-${offset + rows.length - 1}` : '*';
+    if (req.method === 'HEAD') return send(res, 200, undefined, { 'content-range': `${range}/${counted ? total : '*'}` });
+    return send(res, 200, rows, { 'content-range': `${range}/${counted ? total : '*'}` });
   }
   if (req.method === 'POST') {
     const input = [].concat(await body(req));

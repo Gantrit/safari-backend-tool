@@ -47,7 +47,55 @@ export function seed() {
     bt_fans: fans,
     bt_transactions: txs,
     bt_sync_runs: [{ id: 1, kind: 'manual', status: 'ok', started_at: iso(now - 600_000), finished_at: iso(now - 590_000) }],
-    bt_chatter_daily: [],
+    bt_chatter_daily: chatterDays(now),
     bt_auto_message_snapshots: [],
+    bt_settings: [],
+    bt_sync_state: [{ key: 'history:101', value: { earliest: iso(now - 90 * 86_400_000) } }, { key: 'active_fans:101', value: { at: iso(now), fan_ids: ['5002', '5003'] } }],
+    bt_mass_messages: CREATORS.flatMap((c, ci) => [0, 1, 2].map(i => ({
+      om_account_id: c.om_account_id, kind: i === 2 ? 'priority' : 'mass', id: `m${ci}${i}`, name: i === 2 ? `Campaign ${ci}` : null,
+      text: ['hey babe, miss me? 😘', 'new set just dropped', 'only for my favs'][i], price_gross: i === 1 ? 15 : 0, status: 'done',
+      created_at: iso(now - (i + 1) * 86_400_000), created_by_id: '1', targeted: null, sent: 1000 + ci * 200, viewed: i === 2 ? null : 10 + i * 20,
+      replied: i === 2 ? 25 : null, purchased: i, purchased_gross: i * 15, synced_at: iso(now),
+    }))),
+    bt_chat_state: [
+      { om_account_id: 101, fan_id: '5002', last_fan_msg_at: iso(now - 12 * 60_000), last_our_msg_at: iso(now - 30 * 60_000), last_ppv_sent_at: null, last_ppv_price: null },
+      { om_account_id: 101, fan_id: '5003', last_fan_msg_at: iso(now - 7 * 60_000), last_our_msg_at: iso(now - 9 * 60_000), last_ppv_sent_at: iso(now - 9 * 60_000), last_ppv_price: 25 },
+      { om_account_id: 102, fan_id: '5030', last_fan_msg_at: iso(now - 60_000), last_our_msg_at: iso(now - 30_000), last_ppv_sent_at: null, last_ppv_price: null },
+    ],
+    bt_fan_notes_check: welcome.filter(w => w.status === 'replied').slice(0, 3).map((w, i) => ({ om_account_id: w.om_account_id, fan_id: w.fan_id, filled: ['Name', 'Age'], missing: i ? ['From', 'Job', 'Relationship', 'Likes'] : [], note_count: 1, checked_at: iso(now - 3_600_000) })),
+    bt_fan_summary: fanSummary(subs, txs),
   };
+}
+
+// Ersatz für die View bt_fan_summary (Ausgaben je Fan aus Transaktionen und Abos).
+function fanSummary(subs, txs) {
+  const map = new Map();
+  const get = (acc, fan) => { const k = `${acc}:${fan}`; if (!map.has(k)) map.set(k, { om_account_id: acc, fan_id: fan, total: 0, sales: 0, tips: 0, sales_count: 0, last_tx_at: null, last_sale_at: null, first_purchase_at: null, first_sub_at: null, last_sub_at: null, expires_at: null, last_sub_type: null, last_sub_action: null, last_sub_price: null, spent: 0 }); return map.get(k); };
+  for (const t of txs) {
+    const f = get(t.om_account_id, t.fan_id);
+    f.total += t.amount;
+    if (/^tip/i.test(t.type)) f.tips += t.amount; else { f.sales += t.amount; f.sales_count++; f.last_sale_at = !f.last_sale_at || t.occurred_at > f.last_sale_at ? t.occurred_at : f.last_sale_at; }
+    f.spent = f.sales + f.tips;
+    f.last_tx_at = !f.last_tx_at || t.occurred_at > f.last_tx_at ? t.occurred_at : f.last_tx_at;
+    f.first_purchase_at = !f.first_purchase_at || t.occurred_at < f.first_purchase_at ? t.occurred_at : f.first_purchase_at;
+  }
+  for (const s of subs) {
+    const f = get(s.om_account_id, s.fan_id);
+    if (!f.first_sub_at || s.subscribed_at < f.first_sub_at) f.first_sub_at = s.subscribed_at;
+    if (!f.last_sub_at || s.subscribed_at > f.last_sub_at) Object.assign(f, { last_sub_at: s.subscribed_at, expires_at: s.expires_at ?? null, last_sub_type: s.type, last_sub_action: s.action, last_sub_price: s.price_gross });
+  }
+  // Ein Wal ohne PPV seit Langem, damit die Liste „Big Spender ohne PPV“ etwas zeigt.
+  map.set('101:4000', { om_account_id: 101, fan_id: '4000', total: 1200, sales: 900, tips: 300, sales_count: 12, last_tx_at: new Date(Date.now() - 50 * 86_400_000).toISOString(), last_sale_at: new Date(Date.now() - 50 * 86_400_000).toISOString(), first_purchase_at: null, first_sub_at: null, last_sub_at: null, expires_at: new Date(Date.now() + 10 * 86_400_000).toISOString(), last_sub_type: 'regular', last_sub_action: 'prolong', last_sub_price: 9.99, spent: 1200 });
+  return [...map.values()];
+}
+
+// Chatter-Kennzahlen für die letzten 3 Tage (zwei Chatter).
+function chatterDays(now) {
+  const out = [];
+  for (let d = 0; d < 3; d++) {
+    const day = new Date(now - d * 86_400_000).toLocaleDateString('en-CA', { timeZone: 'Europe/Berlin' });
+    out.push({ day, user_id: 1, metrics: { user_id: 1, messages_count: 300, paid_messages_count: 4, sold_messages_count: 1, sold_messages_price_sum: 25, tips_amount_sum: 10, reply_time_sum_sec: 4000, reply_time_count: 40, chats_count: 30, ai_generated_messages_count: 20 } });
+    out.push({ day, user_id: 2, metrics: { user_id: 2, messages_count: 200, paid_messages_count: 14, sold_messages_count: 5, sold_messages_price_sum: 120, tips_amount_sum: 0, reply_time_sum_sec: 1200, reply_time_count: 40, chats_count: 25 } });
+  }
+  return out;
 }

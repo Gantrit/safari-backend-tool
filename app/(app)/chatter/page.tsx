@@ -7,6 +7,8 @@ import { APP_TZ, dayKey, pct, requestTime, selectAll } from '@/lib/data';
 import { resolveRange, rangeQuery } from '@/lib/range';
 import { getT } from '@/lib/i18n-server';
 import { fmtDuration, fmtMoney, fmtNum, fmtShortDay } from '@/lib/i18n';
+import { ChatterTable } from '@/components/chatter-table';
+import { loadTargets } from '@/lib/settings-data';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,9 +31,10 @@ export default async function Chatter({ searchParams }: { searchParams: Promise<
   const money = (v: number) => fmtMoney(t.lang, v);
 
   const db = await createClient();
-  const [rows, members] = await Promise.all([
+  const [rows, members, targets] = await Promise.all([
     selectAll<Row>((a, b) => db.from('bt_chatter_daily').select('day, user_id, metrics').gte('day', range.fromDay).lte('day', range.toDay).order('day').range(a, b)),
     db.from('bt_om_members').select('id, name, custom_name'),
+    loadTargets(db),
   ]);
   const nameOf = new Map(((members.data ?? []) as Member[]).map(m => [Number(m.id), m.custom_name || m.name || `#${m.id}`]));
 
@@ -55,6 +58,8 @@ export default async function Chatter({ searchParams }: { searchParams: Promise<
       tips: sum('tips_amount_sum'),
       messages, chats,
       replySum: sum('reply_time_sum_sec'), replyCount: sum('reply_time_count'),
+      fans: sum('fans_count'), ai: sum('ai_generated_messages_count'), templates: sum('template_messages_count'), copied: sum('copied_messages_count'),
+      words: sum('words_count_sum'), unsent: sum('unsent_messages_count'), freeMedia: sum('free_media_messages_count'),
       perDay: range.days.map(d => { const r = list.find(x => x.day === d); return r ? revenueOf(r.metrics) : 0; }),
     };
   }).filter(s => s.messages > 0 || s.revenue > 0).sort((a, b) => b.revenue - a.revenue);
@@ -98,28 +103,13 @@ export default async function Chatter({ searchParams }: { searchParams: Promise<
 
     <section className="card">
       <h2>{L.perChatter}</h2>
-      <div className="table-wrap"><table>
-        <thead><tr>
-          <th>{L.cols.chatter}</th><th className="num">{L.cols.revenue}</th><th className="num">{L.cols.perHour}</th>
-          <th className="num">{L.cols.ppvSent}</th><th className="num">{L.cols.ppvSold}</th><th className="num">{L.cols.buyRate}</th>
-          <th className="num">{L.cols.ppvRevenue}</th><th className="num">{L.cols.avgPpv}</th><th className="num">{L.cols.tips}</th>
-          <th className="num">{L.cols.messages}</th><th className="num">{L.cols.chats}</th><th className="num">{L.cols.response}</th>
-        </tr></thead>
-        <tbody>{stats.map(s => <tr key={s.userId}>
-          <td><strong>{s.name}</strong><div className="muted small">{s.shifts} × {SHIFT_HOURS} h</div></td>
-          <td className="num"><strong>{money(s.revenue)}</strong></td>
-          <td className="num"><strong>{s.perHour == null ? '—' : money(s.perHour)}</strong></td>
-          <td className="num">{s.ppvSent}</td>
-          <td className="num">{s.ppvSold}</td>
-          <td className="num">{pct(s.ppvSold, s.ppvSent)}</td>
-          <td className="num">{money(s.ppvRevenue)}</td>
-          <td className="num">{s.ppvSold ? money(s.ppvRevenue / s.ppvSold) : '—'}</td>
-          <td className="num">{money(s.tips)}</td>
-          <td className="num">{fmtNum(t.lang, s.messages)}</td>
-          <td className="num">{s.chats}</td>
-          <td className="num"><strong>{fmtDuration(s.replyCount ? s.replySum / s.replyCount : null)}</strong></td>
-        </tr>)}</tbody>
-      </table></div>
+      <ChatterTable lang={t.lang} shiftHours={SHIFT_HOURS}
+        defaults={['revenue', 'perHour', 'ppvSent', 'ppvPerShift', 'ppvSold', 'buyRate', 'response', 'messages']}
+        targets={{ response: targets.response_time_max_sec, ppvPerShift: targets.ppv_sent_per_shift_min, ppvBuyRate: targets.ppv_buy_rate_min }}
+        labels={{ ...L.cols, ...L.extraCols }}
+        stats={stats.map(s => ({ userId: s.userId, name: s.name, shifts: s.shifts, revenue: s.revenue, perHour: s.perHour, ppvSent: s.ppvSent, ppvSold: s.ppvSold,
+          ppvRevenue: s.ppvRevenue, tips: s.tips, messages: s.messages, chats: s.chats, fans: s.fans, reply: s.replyCount ? s.replySum / s.replyCount : null,
+          ai: s.ai, templates: s.templates, copied: s.copied, words: s.words, unsent: s.unsent, freeMedia: s.freeMedia }))} />
       <p className="muted small">{L.footnote(SHIFT_HOURS)}</p>
     </section>
   </>;

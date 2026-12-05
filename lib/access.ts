@@ -6,12 +6,16 @@
 export type TeamRole = 'admin' | 'chatter';
 export const ROLES: TeamRole[] = ['admin', 'chatter'];
 
-export type PageKey = 'overview' | 'subs' | 'welcome' | 'chatter' | 'traffic';
-export const PAGES: PageKey[] = ['overview', 'subs', 'welcome', 'chatter', 'traffic'];
-export const PAGE_PATH: Record<PageKey, string> = { overview: '/', subs: '/subs', welcome: '/welcome', chatter: '/chatter', traffic: '/traffic' };
+export type PageKey = 'insights' | 'alerts' | 'overview' | 'subs' | 'welcome' | 'fans' | 'messages' | 'revenue' | 'chatter' | 'traffic';
+export const PAGES: PageKey[] = ['insights', 'alerts', 'overview', 'subs', 'welcome', 'fans', 'messages', 'revenue', 'chatter', 'traffic'];
+export const PAGE_PATH: Record<PageKey, string> = {
+  insights: '/insights', alerts: '/alerts', overview: '/', subs: '/subs', welcome: '/welcome', fans: '/fans', messages: '/messages',
+  revenue: '/revenue', chatter: '/chatter', traffic: '/traffic',
+};
 export const DEFAULT_PAGES: Record<TeamRole, PageKey[]> = {
   admin: PAGES,
-  chatter: ['overview', 'subs', 'welcome', 'chatter'],
+  // Chatter: Alarme und Fan-Prioritätenliste sind ihre Arbeitslisten; Insights/Umsatz bleiben beim Admin.
+  chatter: ['alerts', 'overview', 'subs', 'welcome', 'fans', 'chatter'],
 };
 
 export type Access = { role: TeamRole; pages: string[] | null };
