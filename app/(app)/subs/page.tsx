@@ -265,7 +265,7 @@ function GroupBox({ title, hint, c, total, L, lang }: { title: string; hint: str
       <span className="muted small"><strong>{title}</strong> · {hint}</span>
       <span><span className="big">{fmtNum(lang, c.total)}</span> <span className="muted small">{pct(c.total, total)} {L.ofNew}</span></span>
     </div>
-    <div className="stack" aria-hidden>{REPLY_STATUSES.filter(st => c[st] > 0).map(st =>
+    <div className="status-bar" aria-hidden>{REPLY_STATUSES.filter(st => c[st] > 0).map(st =>
       <i key={st} style={{ flexGrow: c[st], background: STATUS_COLOR[st] }} title={`${L.statusLabels[st]}: ${c[st]}`} />)}</div>
     <ul className="group-lines">
       {line(L.statusLabels.replied, c.replied, 'replied')}
