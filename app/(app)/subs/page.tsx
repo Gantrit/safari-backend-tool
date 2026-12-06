@@ -10,7 +10,7 @@ import { createClient } from '@/lib/supabase/server';
 import { APP_TZ, creatorLabel, dayKey, loadCreators, pct, requestTime, selectAll, timeAxis } from '@/lib/data';
 import { resolveRange, rangeQuery } from '@/lib/range';
 import { getT } from '@/lib/i18n-server';
-import { fmtNum } from '@/lib/i18n';
+import { fmtNum, type Dict, type Lang } from '@/lib/i18n';
 import { REPLY_STATUSES, SUB_GROUPS, SUB_KINDS, SUB_KIND_LABEL, breakdown, classifySub, isReturning, type GroupCounts, type ReplyStatus, type SubGroup, type SubKind } from '@/lib/subs';
 import { chatUrl, omChatUrl, type WelcomeStatus } from '@/lib/welcome';
 import { ChatActions } from '@/components/chat-actions';
@@ -177,13 +177,16 @@ export default async function NewSubs({ searchParams }: { searchParams: Promise<
     <section className="card">
       <h2>{L.perCreator}</h2>
       <div className="table-wrap"><table>
-        <thead><tr><th>{L.cols.creator}</th><th className="num">{L.cols.subs}</th><th className="num">{L.cols.paid}</th><th className="num">{L.cols.free}</th>
-          <th className="num">{L.cols.trial}</th><th className="num">{L.cols.first}</th><th className="num">{L.cols.firstReplied}</th><th className="num">{L.cols.returning}</th><th className="num">{L.cols.returningReplied}</th></tr></thead>
+        <thead>
+          <tr className="col-groups"><th></th><th></th><th colSpan={3} className="num">{L.colGroups.type}</th><th colSpan={2} className="num">{L.colGroups.replied}</th></tr>
+          <tr><th>{L.cols.creator}</th><th className="num">{L.cols.subs}</th><th className="num">{L.cols.paid}</th><th className="num">{L.cols.free}</th>
+          <th className="num">{L.cols.trial}</th><th className="num">{L.cols.firstReplied}</th><th className="num">{L.cols.returningReplied}</th></tr>
+        </thead>
         <tbody>{perCreator.map(r => <tr key={r.c.om_account_id}>
           <td><strong>{creatorLabel(r.c)}</strong></td>
           <td className="num"><strong>{r.subs}</strong></td>
           <td className="num">{r.kinds.paid}</td><td className="num">{r.kinds.free}</td><td className="num">{r.kinds.trial}</td>
-          {SUB_GROUPS.map(g => <GroupCells key={g} c={r[g]} />)}
+          {SUB_GROUPS.map(g => <RepliedCell key={g} c={r[g]} L={L} lang={t.lang} />)}
         </tr>)}</tbody>
       </table></div>
     </section>
@@ -278,9 +281,11 @@ function GroupBox({ title, hint, c, total, L, lang }: { title: string; hint: str
   </div>;
 }
 
-function GroupCells({ c }: { c: GroupCounts }) {
-  return <>
-    <td className="num">{c.total}</td>
-    <td className="num">{c.replied} <span className="muted small">/ {c.checked}</span> <strong>{pct(c.replied, c.checked)}</strong></td>
-  </>;
+// „2 of 4“: beantwortet von allen neuen Subs der Gruppe; Prozent vom selben Nenner, damit die Zahlen zusammenpassen.
+function RepliedCell({ c, L, lang }: { c: GroupCounts; L: Dict['subs']; lang: Lang }) {
+  if (!c.total) return <td className="num muted">—</td>;
+  return <td className="num" data-replied={`${c.replied}/${c.total}`}>
+    {L.xOfY(fmtNum(lang, c.replied), fmtNum(lang, c.total))} · <strong>{pct(c.replied, c.total)}</strong>
+    {c.checked < c.total && <div className="muted small">{c.total - c.checked} {L.notChecked}</div>}
+  </td>;
 }

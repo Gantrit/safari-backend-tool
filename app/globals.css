@@ -273,3 +273,8 @@ tr.creator-row th .muted { font-weight: 600; margin-left: 8px; }
 .col-picker .menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; display: grid; gap: 6px; min-width: 220px; }
 @media (max-width: 720px) { .finding { grid-template-columns: 1fr; } }
 textarea { background: var(--surface2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; font: inherit; width: 100%; }
+
+/* Insights: Tagesleiste; New Subs: Spaltengruppen */
+.day-strip { margin: 0 0 16px; }
+thead tr.col-groups th { font-size: 11px; font-weight: 600; color: var(--muted); border-bottom: 0; padding-bottom: 0; white-space: normal; }
+td[data-col] .pill { margin-bottom: 4px; }

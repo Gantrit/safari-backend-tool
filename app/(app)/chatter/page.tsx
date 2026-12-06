@@ -9,6 +9,9 @@ import { getT } from '@/lib/i18n-server';
 import { fmtDuration, fmtMoney, fmtNum, fmtShortDay } from '@/lib/i18n';
 import { ChatterTable } from '@/components/chatter-table';
 import { loadTargets } from '@/lib/settings-data';
+import { insightsDict } from '@/lib/i18n-insights';
+import { buildFindings } from '@/lib/insights';
+import { FindingItem } from '@/components/finding-item';
 
 export const dynamic = 'force-dynamic';
 
@@ -31,10 +34,14 @@ export default async function Chatter({ searchParams }: { searchParams: Promise<
   const money = (v: number) => fmtMoney(t.lang, v);
 
   const db = await createClient();
-  const [rows, members, targets] = await Promise.all([
+  const [rows, members, targets, replied, notes] = await Promise.all([
     selectAll<Row>((a, b) => db.from('bt_chatter_daily').select('day, user_id, metrics').gte('day', range.fromDay).lte('day', range.toDay).order('day').range(a, b)),
     db.from('bt_om_members').select('id, name, custom_name'),
     loadTargets(db),
+    // Notizen: neue Subs des Zeitraums, die geantwortet haben (mit ihnen wird gechattet).
+    selectAll<{ om_account_id: number; fan_id: string }>((a, b) => db.from('bt_welcome_status').select('om_account_id, fan_id')
+      .eq('status', 'replied').gte('subscribed_at', range.fromIso).lte('subscribed_at', range.toIso).range(a, b)),
+    selectAll<{ om_account_id: number; fan_id: string; missing: string[] }>((a, b) => db.from('bt_fan_notes_check').select('om_account_id, fan_id, missing').range(a, b)),
   ]);
   const nameOf = new Map(((members.data ?? []) as Member[]).map(m => [Number(m.id), m.custom_name || m.name || `#${m.id}`]));
 
@@ -69,6 +76,17 @@ export default async function Chatter({ searchParams }: { searchParams: Promise<
     messages: a.messages + s.messages, replySum: a.replySum + s.replySum, replyCount: a.replyCount + s.replyCount,
   }), { revenue: 0, shifts: 0, sold: 0, sent: 0, messages: 0, replySum: 0, replyCount: 0 });
   const top = stats.slice(0, COLORS.length);
+
+  // Chatter-Insights (früher auf der Insights-Seite): Antwortzeit, PPVs pro Schicht, PPV-Kaufquote, Notizen.
+  const I = insightsDict(t.lang);
+  const notesOf = new Map(notes.map(x => [`${x.om_account_id}:${x.fan_id}`, x]));
+  const notesChecked = replied.filter(r => notesOf.has(`${r.om_account_id}:${r.fan_id}`));
+  const notesComplete = notesChecked.filter(r => !notesOf.get(`${r.om_account_id}:${r.fan_id}`)!.missing.length);
+  const findings = buildFindings({
+    welcome: [], mass: [], scripts: [], trial: [], whalesNoPpv: 0, revenue: { now: 0, prev: 0 }, newSubs: { now: 0, prev: 0 },
+    chatters: stats.map(s => ({ id: s.userId, name: s.name, shifts: s.shifts, ppvSent: s.ppvSent, ppvSold: s.ppvSold, replySum: s.replySum, replyCount: s.replyCount, revenue: s.revenue })),
+    notes: { total: replied.length, checked: notesChecked.length, complete: notesComplete.length },
+  }, targets).filter(f => f.area === 'chatter' || f.area === 'notes');
   const baseParams = rangeQuery(range);
 
   return <>
@@ -111,6 +129,13 @@ export default async function Chatter({ searchParams }: { searchParams: Promise<
           ppvRevenue: s.ppvRevenue, tips: s.tips, messages: s.messages, chats: s.chats, fans: s.fans, reply: s.replyCount ? s.replySum / s.replyCount : null,
           ai: s.ai, templates: s.templates, copied: s.copied, words: s.words, unsent: s.unsent, freeMedia: s.freeMedia }))} />
       <p className="muted small">{L.footnote(SHIFT_HOURS)}</p>
+    </section>
+
+    <section className="card" id="chatter-insights" data-area="chatter">
+      <h2>{I.insights.chatterTitle} <span className="muted small">· {findings.length}</span></h2>
+      <p className="muted small">{I.insights.chatterIntro}</p>
+      {findings.length === 0 ? <p className="muted small">{I.insights.groupNone} {I.insights.notEnough}</p>
+        : <ul className="findings">{findings.map(f => <FindingItem key={f.id} f={f} I={I} sub={I.areas[f.area]} />)}</ul>}
     </section>
   </>;
 }
