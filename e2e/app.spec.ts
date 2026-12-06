@@ -272,18 +272,30 @@ test('Insights: findings with plain-English action and working links', async ({ 
   await expect(page).not.toHaveURL(/\/insights/);
 });
 
-test('Alerts: sections, counters jump to their list', async ({ page }) => {
+test('Alerts: one to-do list with a next step per fan, type filters, no notes section', async ({ page }) => {
   await visit(page, '/alerts?range=7d');
-  for (const id of ['waiting', 'welcome', 'followup', 'whales', 'notes']) await expect(main(page).locator(`section#${id}`)).toBeVisible();
+  await expect(main(page).locator('section#todo')).toBeVisible();
   await expect(main(page).locator('#summary .summary-line')).toContainText('new subs');
-  await main(page).locator('a.kpi[href="#waiting"]').click();
-  await expect(page).toHaveURL(/#waiting$/);
+  await expect(main(page).locator('section#notes')).toHaveCount(0);
+  await expect(main(page).getByText('Notes incomplete')).toHaveCount(0);
+  const chips = main(page).locator('#todo .segmented a');
+  for (const label of ['All', 'Reply', 'Welcome', 'Follow-up', 'Big spenders']) await expect(chips.filter({ hasText: new RegExp(`^${label}`) })).toHaveCount(1);
   if (process.env.E2E_MOCK === '1') {
     // Testdaten: Fan 5002 wartet 12 Min. (rot), 5003 nach einem PPV 7 Min.; 5030 wurde beantwortet.
-    await expect(main(page).locator('#waiting tr[data-alert="fan_waiting"]')).toHaveCount(1);
-    await expect(main(page).locator('#waiting tr[data-alert="ppv_waiting"]')).toHaveCount(1);
-    await expect(main(page).locator('#whales tbody tr')).toHaveCount(1);
-    await expect(main(page).locator('#waiting').getByRole('button', { name: 'Copy chat link' }).first()).toBeVisible();
+    await expect(main(page).locator('#todo tr[data-alert="fan_waiting"]')).toHaveCount(1);
+    await expect(main(page).locator('#todo tr[data-alert="ppv_waiting"]')).toHaveCount(1);
+    await expect(main(page).locator('#todo tr[data-alert="fan_waiting"] .pill')).toHaveText('Reply now');
+    await expect(main(page).locator('#todo').getByRole('button', { name: 'Copy chat link' }).first()).toBeVisible();
+    await clickAndWait(page, chips.filter({ hasText: /^Big spenders/ }), 'alerts → big spenders');
+    await expect(page).toHaveURL(/type=whales/);
+    await expect(main(page).locator('#todo tbody tr')).toHaveCount(1);
+    await expect(main(page).locator('#todo tbody tr[data-type="whales"] .pill')).toHaveText('Send a PPV offer');
+    await clickAndWait(page, chips.filter({ hasText: /^Reply/ }), 'alerts → reply');
+    await expect(main(page).locator('#todo tbody tr:not([data-type="reply"])')).toHaveCount(0);
+    await expect(main(page).locator('#todo tbody tr').first()).toHaveAttribute('data-alert', 'fan_waiting');
+  } else {
+    await clickAndWait(page, chips.filter({ hasText: /^Reply/ }), 'alerts → reply');
+    await expect(page).toHaveURL(/type=reply/);
   }
 });
 
@@ -309,6 +321,9 @@ test('Fan Priority: waiting fans first, list and spender filters narrow the list
     await clickAndWait(page, spender.filter({ hasText: /^All spenders/ }), 'fans → all spenders');
     await clickAndWait(page, list.filter({ hasText: /^Priority$/ }), 'fans → priority');
   }
+  // Last chat ist nie ein Strich: kurzes Alter (2d, 1w, 1mo), „never wrote“ oder kurz „checking…“.
+  const lastChat = main(page).locator('tbody td[data-col="last-chat"]');
+  for (const text of await lastChat.allInnerTexts()) expect(text.split('\n').at(-1)).toMatch(/^(\d+(m|h|d|w|mo|y)\+?|never wrote|checking…)$/);
   await clickAndWait(page, spender.filter({ hasText: /^Buyers/ }), 'fans → buyers');
   const n = await main(page).locator('tbody tr[data-segment]').count();
   if (n) await expect(main(page).locator('tbody tr[data-segment]:not([data-segment="buyer"])')).toHaveCount(0);

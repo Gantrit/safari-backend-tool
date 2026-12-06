@@ -25,16 +25,22 @@ aus der OnlyMonsters-API; OnlyFans wird nie direkt angesprochen.
   Gruppen (Vorgabe Tan 6.12.): nur Mass Messages & Skripte, Fans (inkl. Welcome/neue Subs) und Umsatz. Chatter-Befunde (Antwortzeit, PPVs/Schicht, PPV-Kaufquote, Notizen) stehen auf **Chatters** unter der Tabelle.
 - **Zielwerte** unter Settings (`bt_settings` key `targets`, Standardwerte in `lib/targets.ts`; ★ = von Tan vorgegeben). Dort auch die
   **Notiz-Vorlage** (ein Feld pro Zeile, Synonyme mit „/“) und „Fan-Historie laden“.
-- **Alerts** (auch Chatter): Fans, die warten (nach PPV eigener Schwellwert), Welcome-Message nicht raus, gesehen ohne Follow-up,
-  Big Spender ohne PPV, unvollständige Notizen; oben die Tageserinnerung „X neue Subs · Y geantwortet · Z mit Notizen“.
+- **Alerts** (auch Chatter): eine To-do-Liste statt mehrerer Tabellen (Tan 6.12.). Eine Zeile pro Fan mit dem nächsten Schritt
+  („Reply now“, „Follow up on the PPV“, „Send the welcome message“, „Send a follow-up“, „Send a PPV offer“), Grund, Wartezeit, Kontext
+  (Ausgaben, letzte Fan-Nachricht, letzter Chatter) und Copy-chat-link. Reihenfolge `sortTodos` (rot zuerst, dann Art, Ausgaben, Wartezeit);
+  „All“ zeigt die 25 dringendsten, Filter `type` = reply | welcome | followup | whales mit Zählern. Oben die Tageserinnerung „X neue Subs · Y geantwortet“.
+  „Notes incomplete“ ist vorerst raus (kommt später als eigene Seite unter Work; Notiz-Prüfung im Sync läuft weiter).
   „Fan wartet“ ist nur mit dem OnlyMonsters-Webhook `chat.message` live (Seite zeigt einen Hinweis, wenn keiner ankommt).
 - **Fan Priority** (auch Chatter): zwei Filterstufen: Liste (`view`: Priorität, wartet, aktiv im Chat, Big Spender ohne PPV) und
   Spender-Level (`seg`: Wale, Big Spender, Käufer, Free/Trial ohne Kauf, Nicht-Käufer; Ausgaben über die ganze geladene Historie) aus
-  `bt_fan_summary` (View über Transaktionen und Abos). Spalten: Spender, Ausgaben, Zeitraum, PPV/Trinkgeld, letzter PPV, letzter Chat,
+  `bt_fan_summary` (View über Transaktionen und Abos). Spalten: Spender, Ausgaben, Zeitraum, PPV/Trinkgeld, letzter PPV, letzter Chat (= letzte Nachricht VOM Fan; eigene Nachrichten und angesehene Mass Messages zählen nicht; kurzes Alter 2d/1w/1mo),
   zuletzt aktiv (Fan-Nachricht, Kauf oder Abo, keine Auto-Verlängerung), abonniert seit (erstes Abo; „before …“, wenn es vor der
   geladenen Historie liegt) und „No active subscription“. Aktive Fans = OnlyMonsters `GET /accounts/{id}/fans` (Chat-Aktivität 2 Tage);
   deren Chats liest jeder Abgleich neu (`refreshActiveChats`, höchstens alle 15 Min. pro Chat, ca. 45 s Budget), damit „wartet“
-  auch ohne Webhook stimmt.
+  auch ohne Webhook stimmt. Für „Last chat“ liest der Abgleich außerdem einmal den Chat jedes Käufers und aktiven Abos (`backfillFanChats`, bis 100 Nachrichten,
+  Migration 007: `fan_scan_at`, `scanned_from`, `scan_complete`); zeigt Fan Priority noch ungelesene Chats, liest die Seite sie danach im Hintergrund
+  (`after`, `lib/fan-chat-scan.ts`, ~45 s, Sperre `chatscan:lock`). Ohne Fan-Nachricht in den gelesenen Nachrichten: „3mo+“. Kürzere Abrufe überschreiben
+  bekannte Zeitpunkte nie (`mergeChatState`). Abonniert seit ohne Abo in der Historie: „before <Historienbeginn>“.
 - **Mass Messages**: Mass Messages und Priority-Kampagnen aus OnlyMonsters (`bt_mass_messages`), gesendet → gesehen → gekauft,
   Ranking nach Umsatz/Kaufquote/View-Rate/schwächste, wochenweise je Creator.
 - **Revenue & Conversion**: Umsatz nach Quelle × neue/alte Subs (neu = erstes Abo ≤ 30 Tage vor der Zahlung), Top-Spender,

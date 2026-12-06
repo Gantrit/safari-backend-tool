@@ -3,22 +3,27 @@ import { RefreshButton } from '@/components/refresh-button';
 import { FilterLinks } from '@/components/filters';
 import { FanCell } from '@/components/fan-cell';
 import { FanNotes } from '@/components/fan-notes';
-import { Ago } from '@/components/local-time';
+import { Age } from '@/components/local-time';
 import { DateRangePicker } from '@/components/date-range';
-import { createClient } from '@/lib/supabase/server';
+import { after } from 'next/server';
+import { createAdminClient, createClient } from '@/lib/supabase/server';
+import { scanPendingChats } from '@/lib/fan-chat-scan';
 import { APP_TZ, creatorLabel, dayKey, loadCreators, requestTime, selectAll } from '@/lib/data';
 import { resolveRange, rangeQuery } from '@/lib/range';
 import { getT } from '@/lib/i18n-server';
 import { insightsDict } from '@/lib/i18n-insights';
 import { fmtDate, fmtMoney, fmtNum } from '@/lib/i18n';
-import { fanAlerts, isActiveSub, lastActiveAt, lastChatAt, priorityScore, segmentOf, SEGMENTS, type ChatStateRow, type FanSummary, type Segment } from '@/lib/insights';
+import { fanAlerts, isActiveSub, lastActiveAt, lastChatOf, priorityScore, segmentOf, SEGMENTS, type ChatStateRow, type FanSummary, type Segment } from '@/lib/insights';
 import { historyLoadedSince, loadFanNames, loadTargets } from '@/lib/settings-data';
 
 export const dynamic = 'force-dynamic';
+// Hintergrund-Lesen der Chats (after) braucht bis zu ~60 s.
+export const maxDuration = 90;
 
 const LIMIT = 100;
 const COLS = 'om_account_id, fan_id, total, sales, tips, sales_count, last_tx_at, last_sale_at, first_purchase_at, first_sub_at, last_sub_at, expires_at, last_sub_type, last_sub_price, spent, last_purchase_at, last_join_at, first_sub_is_return';
 const CHAT_COLS = 'om_account_id, fan_id, last_fan_msg_at, last_our_msg_at, last_ppv_sent_at, last_ppv_price';
+const SCAN_COLS = `${CHAT_COLS}, fan_scan_at, scanned_from, scan_complete`;
 const key = (x: { om_account_id: number; fan_id: string }) => `${x.om_account_id}:${x.fan_id}`;
 // Zwei Filterstufen: Liste (wer gerade dran ist) und Spender-Level (wie viel jemand ausgegeben hat).
 type View = 'all' | 'waiting' | 'active' | 'nosale';
@@ -39,21 +44,22 @@ export default async function Fans({ searchParams }: { searchParams: Promise<Rec
   const fc = params.fc && Number.isFinite(Number(params.fc)) ? Number(params.fc) : null;
   const db = await createClient();
   const byCreator = <Q,>(q: Q): Q => fc === null ? q : (q as unknown as { eq: (c: string, v: number) => Q }).eq('om_account_id', fc);
-  const targets = await loadTargets(db);
-  const summary = () => byCreator(db.from('bt_fan_summary').select(COLS));
-  const countQ = () => byCreator(db.from('bt_fan_summary').select('fan_id', { count: 'exact', head: true }));
-
-  const [creators, recentChats, activeState, counts, historySince] = await Promise.all([
+  const [targets, creators, recentChats, activeState, historySince] = await Promise.all([
+    loadTargets(db),
     loadCreators(db),
     selectAll<ChatStateRow>((a, b) => byCreator(db.from('bt_chat_state').select(CHAT_COLS)
       .gte('last_fan_msg_at', new Date(now - 24 * 3600_000).toISOString())).range(a, b)),
     db.from('bt_sync_state').select('key, value').like('key', 'active_fans:%'),
-    Promise.all([
-      countQ().gte('spent', targets.whale_min_spend),
-      countQ().gte('spent', targets.big_spender_min).lt('spent', targets.whale_min_spend),
-      countQ().gt('spent', 0).lt('spent', targets.big_spender_min),
-    ]),
     historyLoadedSince(db),
+  ]);
+  const summary = () => byCreator(db.from('bt_fan_summary').select(COLS));
+  const countQ = () => byCreator(db.from('bt_fan_summary').select('fan_id', { count: 'exact', head: true }));
+
+  // Zählungen laufen parallel zur Kandidatenliste.
+  const countsP = Promise.all([
+    countQ().gte('spent', targets.whale_min_spend),
+    countQ().gte('spent', targets.big_spender_min).lt('spent', targets.whale_min_spend),
+    countQ().gt('spent', 0).lt('spent', targets.big_spender_min),
   ]);
 
   const active = new Set<string>();
@@ -66,18 +72,19 @@ export default async function Fans({ searchParams }: { searchParams: Promise<Rec
 
   // Kandidaten: Liste „wartet“/„aktiv“ = genau diese Fans; sonst nach Spender-Level aus der Datenbank.
   const loadKeys = async (keys: string[]) => {
-    const out: FanSummary[] = [];
+    const jobs: Promise<FanSummary[]>[] = [];
     for (const acc of new Set(keys.map(k => Number(k.split(':')[0])))) {
       const ids = keys.filter(k => k.startsWith(`${acc}:`)).map(k => k.split(':')[1]);
       for (let i = 0; i < ids.length; i += 150) {
-        const { data } = await db.from('bt_fan_summary').select(COLS).eq('om_account_id', acc).in('fan_id', ids.slice(i, i + 150));
-        out.push(...((data ?? []) as FanSummary[]));
-        // Fans ohne Abo/Transaktion in unseren Daten trotzdem zeigen (z. B. alte Subs, Historie noch nicht geladen).
-        const got = new Set((data ?? []).map(d => String(d.fan_id)));
-        for (const id of ids.slice(i, i + 150)) if (!got.has(id)) out.push(empty(acc, id));
+        const part = ids.slice(i, i + 150);
+        jobs.push(Promise.resolve(db.from('bt_fan_summary').select(COLS).eq('om_account_id', acc).in('fan_id', part)).then(({ data }) => {
+          // Fans ohne Abo/Transaktion in unseren Daten trotzdem zeigen (z. B. alte Subs, Historie noch nicht geladen).
+          const got = new Set((data ?? []).map(d => String(d.fan_id)));
+          return [...((data ?? []) as FanSummary[]), ...part.filter(id => !got.has(id)).map(id => empty(acc, id))];
+        }));
       }
     }
-    return out;
+    return (await Promise.all(jobs)).flat();
   };
   const bySeg = () => seg === 'trial' || seg === 'nonbuyer'
     ? summary().eq('spent', 0).order('last_sub_at', { ascending: false, nullsFirst: false }).limit(1000)
@@ -90,10 +97,11 @@ export default async function Fans({ searchParams }: { searchParams: Promise<Rec
   if (view === 'waiting') candidates = await loadKeys([...waiting.keys()]);
   else if (view === 'active') candidates = await loadKeys([...active]);
   else {
-    const top = ((await bySeg()).data ?? []) as FanSummary[];
     // In der Prioritätsliste wartende Fans immer mitnehmen, auch ohne Ausgaben.
+    const [res, waitingRows] = await Promise.all([bySeg(), view === 'all' ? loadKeys([...waiting.keys()]) : Promise.resolve([] as FanSummary[])]);
+    const top = (res.data ?? []) as FanSummary[];
     const have = new Set(top.map(key));
-    const extra = view === 'all' ? await loadKeys([...waiting.keys()].filter(k => !have.has(k))) : [];
+    const extra = waitingRows.filter(f => !have.has(key(f)));
     candidates = [...top, ...extra];
   }
 
@@ -115,20 +123,26 @@ export default async function Fans({ searchParams }: { searchParams: Promise<Rec
   const chatOf = new Map<string, ChatStateRow>();
   const inRange = new Map<string, number>();
   const accs = new Set(shownRows.map(r => r.f.om_account_id));
-  await Promise.all([...accs].map(async acc => {
-    const ids = shownRows.filter(r => r.f.om_account_id === acc).map(r => r.f.fan_id);
-    const [chats, txs] = await Promise.all([
-      db.from('bt_chat_state').select(CHAT_COLS).eq('om_account_id', acc).in('fan_id', ids),
-      db.from('bt_transactions').select('om_account_id, fan_id, amount, type').eq('om_account_id', acc).in('fan_id', ids)
-        .gte('occurred_at', range.fromIso).lte('occurred_at', range.toIso).limit(5000),
-    ]);
-    for (const c of (chats.data ?? []) as ChatStateRow[]) chatOf.set(key(c), c);
-    for (const x of (txs.data ?? []) as { om_account_id: number; fan_id: string; amount: number; type: string | null }[]) {
-      if (x.type && /subscription/i.test(x.type)) continue;
-      inRange.set(key(x), (inRange.get(key(x)) ?? 0) + Number(x.amount));
-    }
-  }));
-  const names = await loadFanNames(db, shownRows.map(r => r.f));
+  const [, names, counts] = await Promise.all([
+    Promise.all([...accs].map(async acc => {
+      const ids = shownRows.filter(r => r.f.om_account_id === acc).map(r => r.f.fan_id);
+      const [chats, txs] = await Promise.all([
+        db.from('bt_chat_state').select(SCAN_COLS).eq('om_account_id', acc).in('fan_id', ids),
+        db.from('bt_transactions').select('om_account_id, fan_id, amount, type').eq('om_account_id', acc).in('fan_id', ids)
+          .gte('occurred_at', range.fromIso).lte('occurred_at', range.toIso).limit(5000),
+      ]);
+      for (const c of (chats.data ?? []) as ChatStateRow[]) chatOf.set(key(c), c);
+      for (const x of (txs.data ?? []) as { om_account_id: number; fan_id: string; amount: number; type: string | null }[]) {
+        if (x.type && /subscription/i.test(x.type)) continue;
+        inRange.set(key(x), (inRange.get(key(x)) ?? 0) + Number(x.amount));
+      }
+    })),
+    loadFanNames(db, shownRows.map(r => r.f)),
+    countsP,
+  ]);
+  // Chats der gezeigten Fans, die noch nie gelesen wurden: nach der Antwort im Hintergrund lesen (nächster Aufruf zeigt den Wert).
+  const pending = shownRows.filter(r => !chatOf.get(r.k)?.fan_scan_at && !chatOf.get(r.k)?.last_fan_msg_at).map(r => ({ om_account_id: r.f.om_account_id, fan_id: r.f.fan_id }));
+  if (pending.length && process.env.ONLYMONSTER_API_KEY) after(() => scanPendingChats(createAdminClient(), pending));
   const creatorOf = new Map(creators.map(c => [c.om_account_id, c]));
   const money = (v: number | null | undefined) => fmtMoney(t.lang, v);
   const day = (iso: string) => fmtDate(t.lang, dayKey(iso));
@@ -188,9 +202,8 @@ export default async function Fans({ searchParams }: { searchParams: Promise<Rec
         </tr></thead>
         <tbody>{shownRows.length === 0 ? <tr><td colSpan={11} className="muted">{F.noRows}</td></tr> : shownRows.map((r, i) => {
           const chat = chatOf.get(r.k);
-          const lastChat = lastChatAt(chat);
+          const lastChat = lastChatOf(chat);
           const lastActive = lastActiveAt(r.f, chat);
-          const recent = (iso: string | null) => !!iso && now - Date.parse(iso) <= 2 * 86400_000;
           const subActive = r.f.expires_at ? isActiveSub(r.f, now) : null;
           return <tr key={r.k} data-segment={r.segment} data-waiting={r.waitingMin != null ? '1' : undefined}>
             <td className="muted">{i + 1}</td>
@@ -200,20 +213,23 @@ export default async function Fans({ searchParams }: { searchParams: Promise<Rec
             <td className="num"><strong>{money(r.spent)}</strong></td>
             <td className="num">{inRange.has(r.k) ? money(inRange.get(r.k)!) : '—'}</td>
             <td className="num">{money(Number(r.f.sales))} / {money(Number(r.f.tips))}</td>
-            <td>{r.f.last_sale_at ? <Ago iso={r.f.last_sale_at} now={now} lang={t.lang} /> : <span className="muted">{A.never}</span>}
+            <td>{r.f.last_sale_at ? <Age iso={r.f.last_sale_at} now={now} lang={t.lang} /> : <span className="muted">{A.never}</span>}
               {r.noPpvDays != null && r.noPpvDays >= targets.whale_no_ppv_days && r.spent >= targets.big_spender_min && <div className="small danger-text">{targets.whale_no_ppv_days}+ d</div>}</td>
             <td data-col="last-chat">
               {r.waitingMin != null && <div><span className="pill level-bad">{F.status.waiting(A.min(r.waitingMin))}</span></div>}
-              {lastChat ? <Ago iso={lastChat} now={now} lang={t.lang} /> : r.activeChat ? <span className="small">{F.status.within2d}</span> : <span className="muted">—</span>}
+              {lastChat.kind === 'at' ? <Age iso={lastChat.iso} now={now} lang={t.lang} title={F.status.lastChatHint} />
+                : lastChat.kind === 'older' ? <Age iso={lastChat.iso} now={now} lang={t.lang} plus title={F.status.olderHint} />
+                : lastChat.kind === 'never' ? <span className="muted small" title={F.status.neverHint}>{F.status.never}</span>
+                : <span className="muted small" title={F.status.pendingHint}>{F.status.pending}</span>}
             </td>
-            <td data-col="last-active">{lastActive && (recent(lastActive) || !r.activeChat) ? <Ago iso={lastActive} now={now} lang={t.lang} />
-              : r.activeChat ? <span className="small">{F.status.within2d}</span> : <span className="muted">—</span>}</td>
+            <td data-col="last-active">{lastActive ? <Age iso={lastActive} now={now} lang={t.lang} /> : <span className="muted small" title={F.status.pendingHint}>{F.status.pending}</span>}</td>
             <td data-col="sub">
-              {r.f.first_sub_at
-                ? (r.f.first_sub_is_return
-                  ? <span title={F.status.beforeHint}>{F.status.before(day(r.f.first_sub_at))}</span>
-                  : <span>{day(r.f.first_sub_at)} <span className="muted small">· <Ago iso={r.f.first_sub_at} now={now} lang={t.lang} /></span></span>)
-                : <span className="muted">—</span>}
+              {r.f.first_sub_at && !r.f.first_sub_is_return
+                ? <span>{day(r.f.first_sub_at)} <span className="muted small">· <Age iso={r.f.first_sub_at} now={now} lang={t.lang} /></span></span>
+                : (r.f.first_sub_at || since)
+                  // Erstes Abo liegt vor der geladenen Historie (Rückkehrer-Abo oder nur Käufe/Verlängerungen bekannt).
+                  ? <span title={F.status.beforeHint}>{F.status.before(r.f.first_sub_is_return && r.f.first_sub_at ? day(r.f.first_sub_at) : since!)}</span>
+                  : <span className="muted">—</span>}
               {subActive === false && <div className="small danger-text">{F.status.noSub}</div>}
               {subActive === true && <div className="small ok-text">{F.status.activeSub}</div>}
             </td>

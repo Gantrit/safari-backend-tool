@@ -120,3 +120,18 @@ test('findings compare against targets and sort the worst first', () => {
   assert.equal(w.p.rate, 1);
   assert.equal(w.level, 'bad');
 });
+
+test('alerts to-do: red first, then by kind, then spend, then longest waiting', async () => {
+  const { sortTodos, todoTypeOf } = await import('../lib/insights.ts');
+  const list = [
+    { id: 'whale', kind: 'whale_no_ppv' as const, level: 'warn' as const, minutes: 90000 },
+    { id: 'welcome-red', kind: 'welcome_missing' as const, level: 'bad' as const, minutes: 200 },
+    { id: 'wait-small', kind: 'fan_waiting' as const, level: 'warn' as const, minutes: 8 },
+    { id: 'wait-big', kind: 'fan_waiting' as const, level: 'warn' as const, minutes: 6 },
+    { id: 'ppv', kind: 'ppv_waiting' as const, level: 'warn' as const, minutes: 6 },
+  ];
+  const spent: Record<string, number> = { 'wait-big': 500, 'wait-small': 5 };
+  assert.deepEqual(sortTodos(list, a => spent[a.id] ?? 0).map(a => a.id), ['welcome-red', 'ppv', 'wait-big', 'wait-small', 'whale']);
+  assert.equal(todoTypeOf('ppv_waiting'), 'reply');
+  assert.equal(todoTypeOf('notes_missing'), null);
+});

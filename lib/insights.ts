@@ -165,17 +165,47 @@ export function lastActiveAt(f: Pick<FanSummary, 'last_purchase_at' | 'last_join
   return list.length ? list.reduce((a, b) => (Date.parse(a) >= Date.parse(b) ? a : b)) : null;
 }
 
-/** Letzter Chat: jüngste Nachricht in beide Richtungen. */
-export function lastChatAt(chat: Pick<ChatStateRow, 'last_fan_msg_at' | 'last_our_msg_at'> | undefined): string | null {
-  const list = [chat?.last_fan_msg_at, chat?.last_our_msg_at].filter((x): x is string => !!x);
-  return list.length ? list.reduce((a, b) => (Date.parse(a) >= Date.parse(b) ? a : b)) : null;
+/**
+ * Letzter Chat (Definition Tan, 6.12.): letzte Nachricht VOM Fan (geschrieben oder geantwortet).
+ * Eigene Nachrichten und angesehene Mass Messages zählen nicht.
+ * - at: Zeitpunkt der letzten Fan-Nachricht
+ * - older: in den gelesenen Nachrichten keine Fan-Nachricht, sie ist älter als `iso` (älteste gelesene Nachricht)
+ * - never: ganzer Chat gelesen, der Fan hat nie geschrieben
+ * - pending: Chat noch nicht gelesen (holt der nächste Abgleich)
+ */
+export type LastChat = { kind: 'at' | 'older'; iso: string } | { kind: 'never' | 'pending' };
+export function lastChatOf(chat: Pick<ChatStateRow, 'last_fan_msg_at'> & Partial<Pick<ChatStateRow, 'fan_scan_at' | 'scanned_from' | 'scan_complete'>> | undefined): LastChat {
+  if (chat?.last_fan_msg_at) return { kind: 'at', iso: chat.last_fan_msg_at };
+  if (!chat?.fan_scan_at) return { kind: 'pending' };
+  if (chat.scan_complete || !chat.scanned_from) return { kind: 'never' };
+  return { kind: 'older', iso: chat.scanned_from };
+}
+
+const later = (a: string | null | undefined, b: string | null | undefined) =>
+  !a ? b ?? null : !b ? a : Date.parse(b) > Date.parse(a) ? b : a;
+
+/**
+ * Neuer Chat-Stand mit dem gespeicherten zusammenführen: Zeitpunkte gehen nie zurück (ein kurzer Abruf mit wenigen
+ * Nachrichten darf eine ältere, bekannte Fan-Nachricht nicht löschen).
+ */
+type ChatCore = Pick<ChatStateRow, 'last_fan_msg_at' | 'last_our_msg_at' | 'last_ppv_sent_at' | 'last_ppv_price'>;
+export function mergeChatState(prev: Partial<ChatCore> | null | undefined, next: ChatCore): ChatCore {
+  if (!prev) return next;
+  const ppv = later(prev.last_ppv_sent_at, next.last_ppv_sent_at);
+  return {
+    ...next,
+    last_fan_msg_at: later(prev.last_fan_msg_at, next.last_fan_msg_at),
+    last_our_msg_at: later(prev.last_our_msg_at, next.last_our_msg_at),
+    last_ppv_sent_at: ppv,
+    last_ppv_price: ppv && ppv === next.last_ppv_sent_at ? next.last_ppv_price : prev.last_ppv_price ?? next.last_ppv_price,
+  };
 }
 
 export type WelcomeRow = {
   om_account_id: number; fan_id: string; subscribed_at: string; status: string; welcome_sent_at: string | null;
   last_outgoing_at: string | null; followups: number | null; first_fan_reply_at: string | null; last_chatter_id: number | null;
 };
-export type ChatStateRow = { om_account_id: number; fan_id: string; last_fan_msg_at: string | null; last_our_msg_at: string | null; last_ppv_sent_at: string | null; last_ppv_price: number | null };
+export type ChatStateRow = { om_account_id: number; fan_id: string; last_fan_msg_at: string | null; last_our_msg_at: string | null; last_ppv_sent_at: string | null; last_ppv_price: number | null; fan_scan_at?: string | null; scanned_from?: string | null; scan_complete?: boolean | null };
 export type Alert = { kind: 'fan_waiting' | 'ppv_waiting' | 'welcome_missing' | 'seen_no_followup' | 'whale_no_ppv' | 'notes_missing'; om_account_id: number; fan_id: string; since: string; minutes: number; level: Level; extra?: Record<string, string | number> };
 
 export function fanAlerts(chats: ChatStateRow[], t: Pick<Targets, 'fan_wait_alert_min' | 'ppv_followup_min' | 'response_time_max_sec'>, now: number, maxAgeHours = 24): Alert[] {
@@ -296,7 +326,7 @@ export function buildFindings(d: InsightInput, t: Targets): Finding[] {
     }
   }
 
-  if (d.whalesNoPpv > 0) push({ id: 'whales-no-ppv', level: 'warn', area: 'fans', code: 'whales_no_ppv', p: { n: d.whalesNoPpv, days: t.whale_no_ppv_days }, href: '/fans?seg=nosale' });
+  if (d.whalesNoPpv > 0) push({ id: 'whales-no-ppv', level: 'warn', area: 'fans', code: 'whales_no_ppv', p: { n: d.whalesNoPpv, days: t.whale_no_ppv_days }, href: '/fans?view=nosale' });
 
   if (d.notes.checked >= 5) {
     const nr = rate(d.notes.complete, d.notes.checked)!;
@@ -311,4 +341,21 @@ export function buildFindings(d: InsightInput, t: Targets): Finding[] {
 
   const order: Record<Level, number> = { bad: 0, warn: 1, ok: 2 };
   return out.sort((a, b) => order[a.level] - order[b.level]);
+}
+
+// ---------- Alerts als To-do-Liste ----------
+export type TodoType = 'reply' | 'welcome' | 'followup' | 'whales';
+export const TODO_TYPES: TodoType[] = ['reply', 'welcome', 'followup', 'whales'];
+export const todoTypeOf = (k: Alert['kind']): TodoType | null =>
+  k === 'fan_waiting' || k === 'ppv_waiting' ? 'reply' : k === 'welcome_missing' ? 'welcome' : k === 'seen_no_followup' ? 'followup' : k === 'whale_no_ppv' ? 'whales' : null;
+const KIND_RANK: Record<Alert['kind'], number> = { ppv_waiting: 0, fan_waiting: 1, welcome_missing: 2, seen_no_followup: 3, whale_no_ppv: 4, notes_missing: 5 };
+
+/**
+ * Reihenfolge der To-do-Liste: rote Einträge (doppelte Schwelle überschritten) vor gelben, dann nach Art
+ * (wartet nach PPV, wartet, Welcome fehlt, Follow-up, Big Spender), dann höhere Ausgaben, dann länger wartend.
+ */
+export function sortTodos<T extends Pick<Alert, 'kind' | 'level' | 'minutes'>>(list: T[], spentOf: (a: T) => number) {
+  const urgent = (a: T) => (a.level === 'bad' && a.kind !== 'whale_no_ppv' ? 0 : 1);
+  return [...list].sort((a, b) => urgent(a) - urgent(b) || KIND_RANK[a.kind] - KIND_RANK[b.kind]
+    || spentOf(b) - spentOf(a) || b.minutes - a.minutes);
 }

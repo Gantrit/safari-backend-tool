@@ -205,6 +205,7 @@ test('targets: save, validate, reset; notes template', async ({ page }) => {
   await area.fill(`${await area.inputValue()}\nPet / Haustier`);
   await notes.getByRole('button', { name: 'Save template' }).click();
   await expect(notes.getByRole('status')).toHaveText('Template saved.');
-  await visit(page, '/alerts?range=7d');
-  await expect(main(page).locator('#notes')).toContainText('Pet');
+  // Notes-Abschnitt ist vorerst aus den Alerts raus (kommt später unter Work): Vorlage bleibt nach Neuladen gespeichert.
+  await page.reload();
+  await expect(main(page).getByRole('form', { name: 'Notes template' }).getByLabel('Notes template')).toHaveValue(/Pet \/ Haustier/);
 });
