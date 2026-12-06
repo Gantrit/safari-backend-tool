@@ -1,10 +1,10 @@
 import 'server-only';
 import { createAdminClient } from '@/lib/supabase/server';
-import { getChatMessages, getFan, getFanNotes, listAccounts, listActiveFans, listAutoMessageCampaigns, listMassMessages, listMembers, listPriorityCampaigns, listUserMetrics, listSubscriptions, listTransactions, markChatUnread, type OmAccount } from '@/lib/om';
+import { getChatMessages, getChatMessagesPage, getFan, getFanNotes, listAccounts, listActiveFans, listAutoMessageCampaigns, listMassMessages, listMembers, listPriorityCampaigns, listUserMetrics, listSubscriptions, listTransactions, markChatUnread, type OmAccount } from '@/lib/om';
 import { dayRangeUtc } from '@/lib/time';
 import { computeChatState, computeWelcomeStatus } from '@/lib/welcome';
 import { checkNotes, parseNotesTemplate } from '@/lib/targets';
-import { pickChatsToRefresh } from '@/lib/insights';
+import { mergeChatState, pickChatsToRefresh } from '@/lib/insights';
 
 type Db = ReturnType<typeof createAdminClient>;
 
@@ -97,14 +97,92 @@ async function syncAccountRange(db: Db, account: OmAccount, start: string, end: 
   return { subscriptions: subRows.length, transactions: txRows.length };
 }
 
-async function saveChatState(db: Db, accountId: number, fanId: string, chat: ReturnType<typeof computeChatState>) {
-  if (!chat.lastFanMsgAt && !chat.lastOurMsgAt) return;
-  await check(db.from('bt_chat_state').upsert({
-    om_account_id: accountId, fan_id: fanId,
+type ScanInfo = { fan_scan_at: string; scanned_from: string | null; scan_complete: boolean };
+
+async function saveChatState(db: Db, accountId: number, fanId: string, chat: ReturnType<typeof computeChatState>, scan?: ScanInfo) {
+  if (!chat.lastFanMsgAt && !chat.lastOurMsgAt && !scan) return;
+  const { data: prev } = await db.from('bt_chat_state').select('last_fan_msg_at, last_our_msg_at, last_ppv_sent_at, last_ppv_price')
+    .eq('om_account_id', accountId).eq('fan_id', fanId).maybeSingle();
+  const merged = mergeChatState(prev, {
     last_fan_msg_at: chat.lastFanMsgAt, last_our_msg_at: chat.lastOurMsgAt,
     last_ppv_sent_at: chat.lastPpvSentAt, last_ppv_price: chat.lastPpvPrice,
+  });
+  await check(db.from('bt_chat_state').upsert({
+    om_account_id: accountId, fan_id: fanId, ...merged, ...(scan ?? {}),
     updated_at: new Date().toISOString(),
   }, { onConflict: 'om_account_id,fan_id' }), 'Chat-Stand speichern');
+}
+
+/**
+ * Liest einen Chat so weit zurück, bis eine Nachricht des Fans auftaucht (höchstens `maxPages` Seiten, falls
+ * OnlyMonsters einen Cursor liefert), speichert den Stand und setzt den Chat wieder auf ungelesen, wenn der Fan zuletzt schrieb.
+ */
+export async function scanFanChat(db: Db, accountId: number, fanId: string, maxPages = 3) {
+  const all: Awaited<ReturnType<typeof getChatMessagesPage>>['items'] = [];
+  let cursor: string | undefined;
+  let complete = false;
+  for (let page = 0; page < maxPages; page++) {
+    const res = await getChatMessagesPage(accountId, fanId, 100, cursor);
+    all.push(...res.items);
+    if (!res.hasMore || !res.items.length) { complete = true; break; }
+    if (res.items.some(m => !m.is_sent_by_me) || !res.cursor) break;
+    cursor = res.cursor;
+  }
+  const chat = computeChatState(all);
+  let restored = false;
+  if (chat.fanWroteLast) {
+    await markChatUnread(accountId, fanId);
+    restored = true;
+  }
+  const oldest = all.map(m => m.created_at).filter(x => Number.isFinite(Date.parse(x))).sort()[0] ?? null;
+  await saveChatState(db, accountId, fanId, chat, { fan_scan_at: new Date().toISOString(), scanned_from: oldest, scan_complete: complete });
+  return { restored };
+}
+
+/**
+ * „Last chat“ für alle Fans: liest einmal den Chat jedes Käufers (höchste Ausgaben zuerst) und jedes aktiven Abos,
+ * dessen Chat noch nie tief gelesen wurde. Danach bleibt der Stand ohne erneutes Lesen richtig: wer wieder schreibt,
+ * steht in der 2-Tage-Liste aktiver Fans (refreshActiveChats) bzw. kommt per Webhook.
+ */
+export async function backfillFanChats(db: Db, accounts: OmAccount[], deadline: number, only?: { om_account_id: number; fan_id: string }[]) {
+  const errors: string[] = [];
+  let checked = 0, restoredUnread = 0, open = 0;
+  await Promise.all(accounts.map(async account => {
+    try {
+      let ids: string[];
+      if (only) ids = only.filter(o => o.om_account_id === account.id).map(o => o.fan_id);
+      else {
+        const [buyers, subs] = await Promise.all([
+          db.from('bt_fan_summary').select('fan_id').eq('om_account_id', account.id).gt('spent', 0).order('spent', { ascending: false }).limit(3000),
+          db.from('bt_fan_summary').select('fan_id').eq('om_account_id', account.id).gt('expires_at', new Date().toISOString())
+            .order('last_join_at', { ascending: false, nullsFirst: false }).limit(3000),
+        ]);
+        ids = [...new Set([...(buyers.data ?? []), ...(subs.data ?? [])].map(r => String(r.fan_id)))];
+      }
+      if (!ids.length) return;
+      const scanned = new Set<string>();
+      for (let i = 0; i < ids.length; i += 200) {
+        const { data } = await db.from('bt_chat_state').select('fan_id').eq('om_account_id', account.id)
+          .in('fan_id', ids.slice(i, i + 200)).not('fan_scan_at', 'is', null);
+        for (const r of data ?? []) scanned.add(String(r.fan_id));
+      }
+      const todo = ids.filter(id => !scanned.has(id));
+      for (const fanId of todo) {
+        if (Date.now() > deadline) { open++; continue; }
+        try {
+          const r = await scanFanChat(db, account.id, fanId);
+          if (r.restored) restoredUnread++;
+          checked++;
+        } catch (e) {
+          errors.push(`Chat-Historie ${account.id}/${fanId}: ${(e as Error).message}`);
+          if (errors.length > 20) return;
+        }
+      }
+    } catch (e) {
+      errors.push(`Chat-Historie ${account.username ?? account.id}: ${(e as Error).message}`);
+    }
+  }));
+  return { checked, restoredUnread, open, errors };
 }
 
 // Prüft für alle Subs im Fenster den Welcome-Status. Bereits beantwortete Abos werden übersprungen.
@@ -458,6 +536,9 @@ export async function runSync(kind: 'cron' | 'manual', days: number, defer?: Def
       const chats = await refreshActiveChats(db, accounts, Math.min(45_000, deadline - Date.now() - 75_000));
       detail.activeChats = { checked: chats.checked, open: chats.open, restoredUnread: chats.restoredUnread };
       errors.push(...chats.errors.slice(0, 10));
+      const fanChats = await backfillFanChats(db, accounts, Math.min(deadline - 70_000, Date.now() + 90_000));
+      detail.fanChats = { checked: fanChats.checked, open: fanChats.open, restoredUnread: fanChats.restoredUnread };
+      errors.push(...fanChats.errors.slice(0, 10));
       const notes = await checkNewSubNotes(db, Math.min(deadline - 40_000, Date.now() + 40_000));
       detail.notes = { checked: notes.checked, open: notes.open };
       errors.push(...notes.errors.slice(0, 10));

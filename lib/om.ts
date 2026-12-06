@@ -119,6 +119,29 @@ export function getChatMessages(omAccountId: number, fanId: string, limit = 50) 
     .catch(error => { if (error instanceof OmError && error.status === 404) return [] as OmMessage[]; throw error; });
 }
 
+/**
+ * Eine Seite Chat-Nachrichten mit Angabe, ob es ältere gibt. Liefert OnlyMonsters einen Cursor
+ * (Feld `cursor` oder `next_cursor`), kann die nächste Seite damit geholt werden; sonst ist nach einer Seite Schluss.
+ * Markiert den Chat wie getChatMessages auf OnlyFans als gelesen: danach bei Bedarf markChatUnread.
+ */
+export async function getChatMessagesPage(omAccountId: number, fanId: string, limit = 100, cursor?: string) {
+  type Page = { items?: OmMessage[]; has_more?: boolean; cursor?: string | null; next_cursor?: string | null };
+  const path = `/api/v0/accounts/${omAccountId}/chats/${encodeURIComponent(fanId)}/messages`;
+  const call = (l: number) => perAccount(`account:${omAccountId}`, () => omGet<Page>(path, { limit: l, cursor }));
+  try {
+    let data: Page;
+    try { data = await call(limit); } catch (e) {
+      // Unbekanntes Höchstlimit: bei 400/422 mit 50 (live geprüft) erneut versuchen.
+      if (e instanceof OmError && (e.status === 400 || e.status === 422) && limit > 50) data = await call(50); else throw e;
+    }
+    const next = data.cursor || data.next_cursor || null;
+    return { items: data.items ?? [], hasMore: !!data.has_more, cursor: typeof next === 'string' ? next : null };
+  } catch (error) {
+    if (error instanceof OmError && error.status === 404) return { items: [] as OmMessage[], hasMore: false, cursor: null };
+    throw error;
+  }
+}
+
 export function getFan(omAccountId: number, fanId: string) {
   return perAccount(`account:${omAccountId}`, () =>
     omGet<{ username?: string | null; custom_name?: string | null }>(

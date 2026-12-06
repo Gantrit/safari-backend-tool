@@ -1,6 +1,7 @@
 'use client';
 
 import { dict, LOCALE, type Lang } from '@/lib/i18n';
+import { compactAge } from '@/lib/time';
 
 // Zeigt Zeitpunkte in der Zeitzone des jeweiligen Geräts (Chatter in Manila, Management in Berlin).
 export function LocalTime({ iso, withDate = false, lang = 'en' }: { iso: string | null; withDate?: boolean; lang?: Lang }) {
@@ -18,4 +19,11 @@ export function Ago({ iso, now, lang = 'en' }: { iso: string | null; now: number
   const minutes = Math.max(0, Math.round((now - Date.parse(iso)) / 60000));
   const text = minutes < 60 ? t.agoMin(minutes) : minutes < 48 * 60 ? t.agoHours(Math.round(minutes / 60)) : t.agoDays(Math.round(minutes / 1440));
   return <span suppressHydrationWarning title={new Date(iso).toLocaleString(LOCALE[lang])}>{text}</span>;
+}
+
+/** Kurzes Alter wie „2d“, „1w“, „1mo“; Tooltip mit genauem Zeitpunkt. `plus` = mindestens so alt (z. B. „3mo+“). */
+export function Age({ iso, now, lang = 'en', plus = false, title }: { iso: string | null; now: number; lang?: Lang; plus?: boolean; title?: string }) {
+  if (!iso) return <span className="muted">—</span>;
+  const exact = new Date(iso).toLocaleString(LOCALE[lang]);
+  return <span suppressHydrationWarning className="age" title={title ? `${title} · ${exact}` : exact}>{compactAge(now - Date.parse(iso))}{plus ? '+' : ''}</span>;
 }

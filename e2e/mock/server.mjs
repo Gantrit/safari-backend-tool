@@ -160,6 +160,15 @@ http.createServer(async (req, res) => {
     // OnlyMonsters: Notizen eines Fans
     const notes = path.match(/^\/api\/v0\/accounts\/(\d+)\/fans\/(\d+)\/notes$/);
     if (notes) return send(res, 200, { items: Number(notes[2]) % 2 ? [{ id: 'n1', title: 'Likes', note: 'Feet, gym pics', pinned: true, updated_at: new Date().toISOString() }] : [] });
+    // OnlyMonsters: Chat-Nachrichten (Fan schrieb vor 3 Tagen, wir danach) und mark-as-unread
+    if (/^\/api\/v0\/accounts\/\d+\/chats\/\d+\/messages$/.test(path)) {
+      const at = (ms) => new Date(Date.now() - ms).toISOString();
+      return send(res, 200, { items: [
+        { id: 1, is_sent_by_me: false, is_new: false, created_at: at(3 * 86_400_000), sender: null },
+        { id: 2, is_sent_by_me: true, is_new: false, created_at: at(2 * 86_400_000), sender: { type: 'mass_message', user_id: null } },
+      ], has_more: false });
+    }
+    if (/^\/api\/v0\/accounts\/\d+\/chats\/\d+\/mark-as-unread$/.test(path)) return send(res, 204);
     return send(res, 404, { message: `mock: ${path} not found` });
   } catch (e) {
     send(res, 500, { message: String(e) });
