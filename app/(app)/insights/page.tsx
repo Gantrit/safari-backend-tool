@@ -9,9 +9,13 @@ import { previousRange, resolveRange, rangeQuery } from '@/lib/range';
 import { getT } from '@/lib/i18n-server';
 import { insightsDict } from '@/lib/i18n-insights';
 import { classifySub } from '@/lib/subs';
-import { buildFindings, conversion, type Area, type Finding, type Level } from '@/lib/insights';
+import { buildFindings, conversion, type Area, type Level } from '@/lib/insights';
+import { FindingItem } from '@/components/finding-item';
+import { NavLink } from '@/components/nav-pending';
 import { historyLoadedSince, loadTargets } from '@/lib/settings-data';
-import { fmtShortDay } from '@/lib/i18n';
+import { fmtShortDay, fmtWeekday } from '@/lib/i18n';
+import { addDays } from '@/lib/range';
+import { hrefWith } from '@/lib/url';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,24 +23,28 @@ type Sub = { om_account_id: number; fan_id: string; subscribed_at: string; expir
 type Welcome = { om_account_id: number; fan_id: string; subscribed_at: string; status: string; followups: number | null; welcome_sent_at: string | null };
 type Tx = { om_account_id: number; fan_id: string | null; amount: number; type: string | null; occurred_at: string };
 type Mass = { om_account_id: number; kind: string; id: string; text: string | null; name: string | null; sent: number | null; viewed: number | null; purchased: number | null; purchased_gross: number | null };
-type ChatterRow = { day: string; user_id: number; metrics: Record<string, number | null> };
 type FanSum = { om_account_id: number; fan_id: string; sales: number; tips: number; last_sale_at: string | null; expires_at: string | null };
 
-const n = (m: Record<string, number | null>, k: string) => Number(m[k] ?? 0) || 0;
-const AREAS: Area[] = ['welcome', 'newsubs', 'messages', 'chatter', 'fans', 'notes', 'revenue'];
+// Insights zeigt nur Mass Messages & Skripte, Fans (inkl. Welcome/neue Subs) und Umsatz; Chatter-Befunde stehen unter „Chatters“ (Vorgabe Tan 6.12.).
+const GROUPS: { id: 'messages' | 'fans' | 'revenue'; areas: Area[] }[] = [
+  { id: 'messages', areas: ['messages'] },
+  { id: 'fans', areas: ['fans', 'welcome', 'newsubs'] },
+  { id: 'revenue', areas: ['revenue'] },
+];
+const SHOWN_AREAS = new Set(GROUPS.flatMap(g => g.areas));
 
 export default async function Insights({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const [, t, params] = await Promise.all([requirePage('insights'), getT(), searchParams]);
   const I = insightsDict(t.lang);
   const now = requestTime();
-  const range = resolveRange(params, now, APP_TZ, '7d');
+  const range = resolveRange(params, now, APP_TZ, 'today');
   const prev = previousRange(range, APP_TZ);
   const creatorFilter = params.creator ? Number(params.creator) : null;
   const db = await createClient();
   const byCreator = <Q,>(q: Q): Q => creatorFilter === null ? q : (q as unknown as { eq: (c: string, v: number) => Q }).eq('om_account_id', creatorFilter);
   const targets = await loadTargets(db);
 
-  const [creators, subs, welcome, txs, prevTxs, mass, chatterRows, members, fanSums, notes, historySince] = await Promise.all([
+  const [creators, subs, welcome, txs, prevTxs, mass, fanSums, historySince] = await Promise.all([
     loadCreators(db),
     selectAll<Sub>((a, b) => byCreator(db.from('bt_subscriptions').select('om_account_id, fan_id, subscribed_at, expires_at, price_gross, action, type')
       .gte('subscribed_at', range.fromIso).lte('subscribed_at', range.toIso).eq('action', 'subscribe')).order('subscribed_at').range(a, b)),
@@ -49,11 +57,8 @@ export default async function Insights({ searchParams }: { searchParams: Promise
       .gte('occurred_at', prev.fromIso).lte('occurred_at', prev.toIso)).range(a, b)),
     selectAll<Mass>((a, b) => byCreator(db.from('bt_mass_messages').select('om_account_id, kind, id, text, name, sent, viewed, purchased, purchased_gross')
       .gte('created_at', range.fromIso).lte('created_at', range.toIso)).range(a, b)),
-    selectAll<ChatterRow>((a, b) => db.from('bt_chatter_daily').select('day, user_id, metrics').gte('day', range.fromDay).lte('day', range.toDay).range(a, b)),
-    db.from('bt_om_members').select('id, name, custom_name'),
     selectAll<FanSum>((a, b) => byCreator(db.from('bt_fan_summary').select('om_account_id, fan_id, sales, tips, last_sale_at, expires_at')
       .gte('total', targets.big_spender_min)).range(a, b)),
-    selectAll<{ om_account_id: number; fan_id: string; missing: string[] }>((a, b) => byCreator(db.from('bt_fan_notes_check').select('om_account_id, fan_id, missing')).range(a, b)),
     historyLoadedSince(db),
   ]);
 
@@ -99,38 +104,28 @@ export default async function Insights({ searchParams }: { searchParams: Promise
   });
   // Junge Abos (Kaufzeitraum läuft noch) zählen erst, wenn er vorbei ist: so sinkt die Quote nicht künstlich.
 
-  const memberName = new Map(((members.data ?? []) as { id: number; name: string | null; custom_name: string | null }[]).map(m => [Number(m.id), m.custom_name || m.name || `#${m.id}`]));
-  const byUser = new Map<number, ChatterRow[]>();
-  for (const r of chatterRows) byUser.set(Number(r.user_id), [...(byUser.get(Number(r.user_id)) ?? []), r]);
-  const chatters = [...byUser.entries()].map(([id, list]) => {
-    const sum = (k: string) => list.reduce((a, r) => a + n(r.metrics, k), 0);
-    return {
-      id, name: memberName.get(id) ?? `#${id}`,
-      shifts: list.filter(r => n(r.metrics, 'messages_count') > 0 || n(r.metrics, 'sold_messages_price_sum') + n(r.metrics, 'tips_amount_sum') > 0).length,
-      ppvSent: sum('paid_messages_count'), ppvSold: sum('sold_messages_count'),
-      replySum: sum('reply_time_sum_sec'), replyCount: sum('reply_time_count'),
-      revenue: sum('sold_messages_price_sum') + sum('sold_posts_price_sum') + sum('tips_amount_sum'),
-    };
-  }).filter(c => c.shifts > 0);
-
   const whalesNoPpv = fanSums.filter(f => Number(f.sales) + Number(f.tips) >= targets.big_spender_min
     && (!f.expires_at || Date.parse(f.expires_at) > now)
     && (!f.last_sale_at || now - Date.parse(f.last_sale_at) > targets.whale_no_ppv_days * 86400_000)).length;
 
-  const notesOf = new Map(notes.map(x => [`${x.om_account_id}:${x.fan_id}`, x]));
-  const repliedSubs = matched.filter(s => s.w?.status === 'replied');
-  const notesChecked = repliedSubs.filter(s => notesOf.has(`${s.om_account_id}:${s.fan_id}`));
-  const notesComplete = notesChecked.filter(s => !notesOf.get(`${s.om_account_id}:${s.fan_id}`)!.missing.length);
-
   const inRange = (x: Tx) => x.occurred_at <= range.toIso;
   const findings = buildFindings({
-    welcome: welcomeIn, mass: massIn, scripts, trial: trialIn, chatters, whalesNoPpv,
-    notes: { total: repliedSubs.length, checked: notesChecked.length, complete: notesComplete.length },
+    welcome: welcomeIn, mass: massIn, scripts, trial: trialIn, chatters: [], whalesNoPpv,
+    notes: { total: 0, checked: 0, complete: 0 },
     revenue: { now: txs.filter(inRange).reduce((a, x) => a + Number(x.amount), 0), prev: prevTxs.reduce((a, x) => a + Number(x.amount), 0) },
     newSubs: { now: subs.length, prev: 0 },
-  }, targets);
+  }, targets).filter(f => SHOWN_AREAS.has(f.area));
   const count = (l: Level) => findings.filter(f => f.level === l).length;
   const baseParams = { ...rangeQuery(range), creator: params.creator };
+  // Tagesleiste: heute und die 6 Tage davor, je ein Klick.
+  const today = dayKey(now);
+  const dayLinks = Array.from({ length: 7 }, (_, i) => addDays(today, -i)).map((d, i) => ({
+    day: d, label: i === 0 ? t.range.labels.today : i === 1 ? t.range.labels.yesterday : fmtWeekday(t.lang, d),
+    href: i === 0 ? hrefWith('/insights', baseParams, { range: 'today', from: undefined, to: undefined })
+      : i === 1 ? hrefWith('/insights', baseParams, { range: 'yesterday', from: undefined, to: undefined })
+      : hrefWith('/insights', baseParams, { range: 'custom', from: d, to: d }),
+  }));
+  const singleDay = range.fromDay === range.toDay ? range.fromDay : null;
 
   return <>
     <div className="page-head">
@@ -148,6 +143,10 @@ export default async function Insights({ searchParams }: { searchParams: Promise
         options={[{ value: '', label: t.common.allCreators }, ...creators.map(c => ({ value: String(c.om_account_id), label: creatorLabel(c) }))]} />
     </div>
 
+    <nav className="segmented day-strip" aria-label={I.insights.byDay}>
+      {dayLinks.map(d => <NavLink key={d.day} href={d.href} current={singleDay === d.day}>{d.label}</NavLink>)}
+    </nav>
+
     <section className="kpis">
       <div className="kpi"><span>{I.levels.bad}</span><strong className="danger-text">{count('bad')}</strong><small>{I.insights.counts(count('bad'), count('warn'), count('ok'))}</small></div>
       <div className="kpi"><span>{I.levels.warn}</span><strong style={{ color: 'var(--amber)' }}>{count('warn')}</strong><small>{fmtShortDay(t.lang, prev.fromDay)} – {fmtShortDay(t.lang, prev.toDay)} ↔ {fmtShortDay(t.lang, range.fromDay)} – {fmtShortDay(t.lang, range.toDay)}</small></div>
@@ -155,27 +154,15 @@ export default async function Insights({ searchParams }: { searchParams: Promise
     </section>
 
     {findings.length === 0 && <div className="card notice">{I.insights.none}</div>}
-    {AREAS.map(area => {
-      const list = findings.filter(f => f.area === area);
-      if (!list.length) return null;
-      return <section className="card" key={area} data-area={area}>
-        <h2>{I.areas[area]}</h2>
-        <ul className="findings">{list.map(f => <FindingItem key={f.id} f={f} I={I} />)}</ul>
+    {GROUPS.map(g => {
+      const list = findings.filter(f => g.areas.includes(f.area));
+      return <section className="card" key={g.id} data-area={g.id}>
+        <h2>{I.areas[g.id]} <span className="muted small">· {list.length}</span></h2>
+        {list.length === 0 ? <p className="muted small">{I.insights.groupNone}</p>
+          : <ul className="findings">{list.map(f => <FindingItem key={f.id} f={f} I={I} sub={f.area !== g.id ? I.areas[f.area] : undefined} />)}</ul>}
       </section>;
     })}
+    <p className="muted small"><Link className="link" href={hrefWith('/chatter', rangeQuery(range), {})}>{I.insights.chattersMoved} →</Link></p>
     <p className="muted small">{I.insights.notEnough} {I.insights.weekNote} {historySince ? I.insights.historyNote(historySince.slice(0, 10)) : ''}</p>
   </>;
-}
-
-function FindingItem({ f, I }: { f: Finding; I: ReturnType<typeof insightsDict> }) {
-  const text = I.findings[f.code];
-  if (!text) return null;
-  return <li className={`finding ${f.level}`}>
-    <span className={`pill level-${f.level}`}>{I.levels[f.level]}</span>
-    <div>
-      <strong>{text.title(f.p)}</strong>
-      <p className="muted small">{text.action(f.p)}</p>
-    </div>
-    <Link className="link small" href={f.href}>{I.insights.open} →</Link>
-  </li>;
 }

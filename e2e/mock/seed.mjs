@@ -70,7 +70,7 @@ export function seed() {
 // Ersatz für die View bt_fan_summary (Ausgaben je Fan aus Transaktionen und Abos).
 function fanSummary(subs, txs) {
   const map = new Map();
-  const get = (acc, fan) => { const k = `${acc}:${fan}`; if (!map.has(k)) map.set(k, { om_account_id: acc, fan_id: fan, total: 0, sales: 0, tips: 0, sales_count: 0, last_tx_at: null, last_sale_at: null, first_purchase_at: null, first_sub_at: null, last_sub_at: null, expires_at: null, last_sub_type: null, last_sub_action: null, last_sub_price: null, spent: 0 }); return map.get(k); };
+  const get = (acc, fan) => { const k = `${acc}:${fan}`; if (!map.has(k)) map.set(k, { om_account_id: acc, fan_id: fan, total: 0, sales: 0, tips: 0, sales_count: 0, last_tx_at: null, last_sale_at: null, first_purchase_at: null, first_sub_at: null, last_sub_at: null, expires_at: null, last_sub_type: null, last_sub_action: null, last_sub_price: null, spent: 0, last_purchase_at: null, last_join_at: null, first_sub_is_return: null }); return map.get(k); };
   for (const t of txs) {
     const f = get(t.om_account_id, t.fan_id);
     f.total += t.amount;
@@ -78,14 +78,16 @@ function fanSummary(subs, txs) {
     f.spent = f.sales + f.tips;
     f.last_tx_at = !f.last_tx_at || t.occurred_at > f.last_tx_at ? t.occurred_at : f.last_tx_at;
     f.first_purchase_at = !f.first_purchase_at || t.occurred_at < f.first_purchase_at ? t.occurred_at : f.first_purchase_at;
+    f.last_purchase_at = !f.last_purchase_at || t.occurred_at > f.last_purchase_at ? t.occurred_at : f.last_purchase_at;
   }
   for (const s of subs) {
     const f = get(s.om_account_id, s.fan_id);
-    if (!f.first_sub_at || s.subscribed_at < f.first_sub_at) f.first_sub_at = s.subscribed_at;
+    if (!f.first_sub_at || s.subscribed_at < f.first_sub_at) Object.assign(f, { first_sub_at: s.subscribed_at, first_sub_is_return: s.action === 'return' });
+    if (['subscribe', 'return'].includes(s.action) && (!f.last_join_at || s.subscribed_at > f.last_join_at)) f.last_join_at = s.subscribed_at;
     if (!f.last_sub_at || s.subscribed_at > f.last_sub_at) Object.assign(f, { last_sub_at: s.subscribed_at, expires_at: s.expires_at ?? null, last_sub_type: s.type, last_sub_action: s.action, last_sub_price: s.price_gross });
   }
   // Ein Wal ohne PPV seit Langem, damit die Liste „Big Spender ohne PPV“ etwas zeigt.
-  map.set('101:4000', { om_account_id: 101, fan_id: '4000', total: 1200, sales: 900, tips: 300, sales_count: 12, last_tx_at: new Date(Date.now() - 50 * 86_400_000).toISOString(), last_sale_at: new Date(Date.now() - 50 * 86_400_000).toISOString(), first_purchase_at: null, first_sub_at: null, last_sub_at: null, expires_at: new Date(Date.now() + 10 * 86_400_000).toISOString(), last_sub_type: 'regular', last_sub_action: 'prolong', last_sub_price: 9.99, spent: 1200 });
+  map.set('101:4000', { om_account_id: 101, fan_id: '4000', total: 1200, sales: 900, tips: 300, sales_count: 12, last_tx_at: new Date(Date.now() - 50 * 86_400_000).toISOString(), last_sale_at: new Date(Date.now() - 50 * 86_400_000).toISOString(), first_purchase_at: null, first_sub_at: null, last_sub_at: null, expires_at: new Date(Date.now() + 10 * 86_400_000).toISOString(), last_sub_type: 'regular', last_sub_action: 'prolong', last_sub_price: 9.99, spent: 1200, last_purchase_at: new Date(Date.now() - 50 * 86_400_000).toISOString(), last_join_at: null, first_sub_is_return: null });
   return [...map.values()];
 }
 

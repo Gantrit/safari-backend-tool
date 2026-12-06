@@ -76,6 +76,8 @@ const en = {
     chartTitle: 'New subs over time', repliedLine: 'Replied',
     perCreator: 'By creator',
     cols: { creator: 'Creator', subs: 'New subs', paid: 'Paid', free: 'Free', trial: 'Trial', first: 'First-time', firstReplied: 'First-time replied', returning: 'Returning', returningReplied: 'Returning replied' },
+    colGroups: { type: 'By subscription type (adds up to new subs)', replied: 'Replied, of first-time / returning subs' },
+    xOfY: (x: string, y: string) => `${x} of ${y}`,
     fanList: 'Fan list', fanListHint: 'Open fans first. Click a filter to narrow it down.',
     fanListSteps: { creator: '1 · Creator', group: '2 · New / returning', status: '3 · Status' },
     openCount: (n: number) => `${n} open`, fanListShown: 'in list', creatorHead: (n: number, open: number) => `${n} new · ${open} open`,
@@ -239,6 +241,8 @@ const de: Dict = {
     chartTitle: 'Neue Subs im Verlauf', repliedLine: 'Geantwortet',
     perCreator: 'Pro Creator',
     cols: { creator: 'Creator', subs: 'Neue Subs', paid: 'Paid', free: 'Free', trial: 'Trial', first: 'Erst-Abos', firstReplied: 'Erst-Abos geantwortet', returning: 'Rückkehrer', returningReplied: 'Rückkehrer geantwortet' },
+    colGroups: { type: 'Nach Abo-Art (ergibt die neuen Subs)', replied: 'Geantwortet, von Erst-Abos / Rückkehrern' },
+    xOfY: (x: string, y: string) => `${x} von ${y}`,
     fanList: 'Fan-Liste', fanListHint: 'Offene Fans zuerst. Mit dem Filter eingrenzen.',
     fanListSteps: { creator: '1 · Creator', group: '2 · Neu / Rückkehrer', status: '3 · Status' },
     openCount: (n: number) => `${n} offen`, fanListShown: 'in der Liste', creatorHead: (n: number, open: number) => `${n} neu · ${open} offen`,
@@ -339,6 +343,7 @@ export const dict = (lang: Lang) => DICTS[lang];
 export const fmtNum = (lang: Lang, v: number | null | undefined) => v == null ? '—' : new Intl.NumberFormat(LOCALE[lang]).format(v);
 export const fmtMoney = (lang: Lang, v: number | null | undefined) => v == null ? '—' : new Intl.NumberFormat(LOCALE[lang], { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(v);
 export const fmtShortDay = (lang: Lang, day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString(LOCALE[lang], { day: 'numeric', month: 'short', timeZone: 'UTC' });
+export const fmtDate = (lang: Lang, day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString(LOCALE[lang], { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 export const fmtWeekday = (lang: Lang, day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString(LOCALE[lang], { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
 
 // Antwortzeit präzise mit Sekunden: 45s, 2m 05s, 1h 03m 10s

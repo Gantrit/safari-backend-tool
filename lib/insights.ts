@@ -117,6 +117,7 @@ export type FanSummary = {
   om_account_id: number; fan_id: string; total: number; sales: number; tips: number; sales_count: number;
   last_tx_at: string | null; last_sale_at: string | null; first_purchase_at: string | null;
   first_sub_at: string | null; last_sub_at: string | null; expires_at: string | null; last_sub_type: string | null; last_sub_price: number | null;
+  last_purchase_at?: string | null; last_join_at?: string | null; first_sub_is_return?: boolean | null;
 };
 export type Segment = 'whale' | 'big' | 'buyer' | 'trial' | 'nonbuyer';
 export const SEGMENTS: Segment[] = ['whale', 'big', 'buyer', 'trial', 'nonbuyer'];
@@ -147,6 +148,29 @@ export function priorityScore(f: Pick<FanSummary, 'sales' | 'tips'>, flags: FanF
 }
 
 // ---------- Alarme ----------
+/**
+ * Welche aktiven Chats beim Abgleich gelesen werden: nur Chats, deren Stand älter als `staleMin` ist,
+ * nie gelesene zuerst, dann der älteste Stand; bei gleichem Stand höhere Ausgaben zuerst.
+ */
+export function pickChatsToRefresh(ids: string[], updatedAt: Map<string, number>, spent: Map<string, number>, now: number, staleMin = 15) {
+  return [...new Set(ids)]
+    .filter(id => !updatedAt.has(id) || now - updatedAt.get(id)! >= staleMin * 60_000)
+    .sort((a, b) => (updatedAt.get(a) ?? 0) - (updatedAt.get(b) ?? 0) || (spent.get(b) ?? 0) - (spent.get(a) ?? 0));
+}
+
+/** Zuletzt aktiv: jüngstes bekanntes Lebenszeichen des Fans (Nachricht, Kauf, Abo). */
+export function lastActiveAt(f: Pick<FanSummary, 'last_purchase_at' | 'last_join_at'>, chat: Pick<ChatStateRow, 'last_fan_msg_at'> | undefined): string | null {
+  // Auto-Verlängerungen zählen nicht als Aktivität: nur Fan-Nachricht, Kauf/Trinkgeld, (erneutes) Abonnieren.
+  const list = [chat?.last_fan_msg_at, f.last_purchase_at, f.last_join_at].filter((x): x is string => !!x && Number.isFinite(Date.parse(x)));
+  return list.length ? list.reduce((a, b) => (Date.parse(a) >= Date.parse(b) ? a : b)) : null;
+}
+
+/** Letzter Chat: jüngste Nachricht in beide Richtungen. */
+export function lastChatAt(chat: Pick<ChatStateRow, 'last_fan_msg_at' | 'last_our_msg_at'> | undefined): string | null {
+  const list = [chat?.last_fan_msg_at, chat?.last_our_msg_at].filter((x): x is string => !!x);
+  return list.length ? list.reduce((a, b) => (Date.parse(a) >= Date.parse(b) ? a : b)) : null;
+}
+
 export type WelcomeRow = {
   om_account_id: number; fan_id: string; subscribed_at: string; status: string; welcome_sent_at: string | null;
   last_outgoing_at: string | null; followups: number | null; first_fan_reply_at: string | null; last_chatter_id: number | null;

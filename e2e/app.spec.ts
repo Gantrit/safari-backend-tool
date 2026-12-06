@@ -227,6 +227,39 @@ test('New Subs: breakdown and fan list add up', async ({ page }) => {
   if (total <= 300) await expect(main(page).locator('details tbody tr.fan-row')).toHaveCount(total);
 });
 
+test('New Subs by creator: replied as "x of y", no separate returning column', async ({ page }) => {
+  await visit(page, '/subs?range=7d');
+  const table = main(page).locator('section.card', { has: page.getByRole('heading', { name: 'By creator' }) }).locator('table');
+  const head = table.locator('thead');
+  await expect(head.getByRole('columnheader', { name: 'Returning', exact: true })).toHaveCount(0);
+  await expect(head.getByRole('columnheader', { name: 'First-time', exact: true })).toHaveCount(0);
+  await expect(head.getByRole('columnheader', { name: 'First-time replied', exact: true })).toHaveCount(1);
+  await expect(head.getByRole('columnheader', { name: 'Returning replied', exact: true })).toHaveCount(1);
+  for (const row of await table.locator('tbody tr').all()) {
+    const subs = Number((await row.locator('td').nth(1).innerText()).replace(/\D/g, ''));
+    const types = await Promise.all([2, 3, 4].map(async i => Number((await row.locator('td').nth(i).innerText()).replace(/\D/g, ''))));
+    expect(types.reduce((a, b) => a + b, 0), 'paid + free + trial = new subs').toBe(subs);
+    const groups = await row.locator('td[data-replied]').evaluateAll(els => els.map(e => Number(e.getAttribute('data-replied')!.split('/')[1])));
+    expect(groups.reduce((a, b) => a + b, 0), 'first-time + returning = new subs').toBe(subs);
+    await expect(row.locator('td[data-replied]').first()).toContainText(/\d+ of \d+/);
+  }
+});
+
+test('Insights: by day, only mass messages, fans and revenue', async ({ page }) => {
+  await visit(page, '/insights');
+  const days = main(page).locator('.day-strip a');
+  await expect(days).toHaveCount(7);
+  await expect(days.first()).toHaveText('Today');
+  await expect(days.first()).toHaveAttribute('aria-current', 'true');
+  await expect(main(page).locator('section[data-area]')).toHaveCount(3);
+  for (const area of ['messages', 'fans', 'revenue']) await expect(main(page).locator(`section[data-area="${area}"]`)).toBeVisible();
+  await clickAndWait(page, days.nth(1), 'insights → yesterday');
+  await expect(page).toHaveURL(/range=yesterday/);
+  await expect(main(page).locator('.day-strip a').nth(1)).toHaveAttribute('aria-current', 'true');
+  await clickAndWait(page, main(page).locator('.day-strip a').nth(3), 'insights → single day');
+  await expect(page).toHaveURL(/range=custom&from=(\d{4}-\d{2}-\d{2})&to=\1/);
+});
+
 test('Insights: findings with plain-English action and working links', async ({ page }) => {
   await visit(page, '/insights?range=7d');
   const findings = main(page).locator('.finding');
@@ -254,18 +287,29 @@ test('Alerts: sections, counters jump to their list', async ({ page }) => {
   }
 });
 
-test('Fan Priority: waiting fans first, segment filters narrow the list', async ({ page }) => {
+test('Fan Priority: waiting fans first, list and spender filters narrow the list', async ({ page }) => {
   await visit(page, '/fans');
+  const head = main(page).locator('table thead');
+  for (const col of ['Spender', 'Last chat', 'Last active', 'Subscribed since']) await expect(head.getByRole('columnheader', { name: col, exact: true })).toHaveCount(1);
+  await expect(head.getByRole('columnheader', { name: 'Now', exact: true })).toHaveCount(0);
   const rows = main(page).locator('tbody tr[data-segment]');
+  const spender = main(page).locator('[data-step="spender"] .segmented a');
+  const list = main(page).locator('[data-step="list"] .segmented a');
   if (process.env.E2E_MOCK === '1') {
     await expect(rows.first().locator('.pill.level-bad')).toContainText('waiting');
-    await clickAndWait(page, main(page).locator('.segmented a', { hasText: /^Whales$/ }), 'fans → whales');
+    await clickAndWait(page, list.filter({ hasText: /^Waiting/ }), 'fans → waiting');
+    await expect(main(page).locator('tbody tr[data-segment]')).toHaveCount(2);
+    await expect(main(page).locator('tbody tr[data-segment]:not([data-waiting])')).toHaveCount(0);
+    await clickAndWait(page, list.filter({ hasText: /^Priority$/ }), 'fans → priority');
+    await clickAndWait(page, spender.filter({ hasText: /^Whales/ }), 'fans → whales');
     await expect(main(page).locator('tbody tr[data-segment]')).toHaveCount(1);
     await expect(main(page).locator('tbody tr[data-segment="whale"]')).toHaveCount(1);
-    await clickAndWait(page, main(page).locator('.segmented a', { hasText: 'Big spenders without PPV' }), 'fans → no PPV');
+    await clickAndWait(page, list.filter({ hasText: 'Big spenders without PPV' }), 'fans → no PPV');
     await expect(main(page).locator('tbody tr[data-segment]')).toHaveCount(1);
+    await clickAndWait(page, spender.filter({ hasText: /^All spenders/ }), 'fans → all spenders');
+    await clickAndWait(page, list.filter({ hasText: /^Priority$/ }), 'fans → priority');
   }
-  await clickAndWait(page, main(page).locator('.segmented a', { hasText: /^Buyers$/ }), 'fans → buyers');
+  await clickAndWait(page, spender.filter({ hasText: /^Buyers/ }), 'fans → buyers');
   const n = await main(page).locator('tbody tr[data-segment]').count();
   if (n) await expect(main(page).locator('tbody tr[data-segment]:not([data-segment="buyer"])')).toHaveCount(0);
 });
@@ -293,6 +337,16 @@ test('Revenue: sources add up to the total, cohorts per week', async ({ page }) 
   for (let i = 0; i < n - 1; i++) sum += money(await rows.nth(i).locator('td').nth(1).innerText());
   const total = money(await rows.nth(n - 1).locator('td').nth(1).innerText());
   expect(Math.abs(sum - total), 'sources = total (rounding)').toBeLessThanOrEqual(n);
+});
+
+test('Chatters: chatter insights below the per-chatter table', async ({ page }) => {
+  await visit(page, '/chatter?range=7d');
+  const box = main(page).locator('#chatter-insights');
+  await expect(box).toBeVisible();
+  await expect(box.locator('h2')).toContainText('Chatter insights');
+  if (process.env.E2E_MOCK === '1') await expect(box.locator('.finding')).not.toHaveCount(0);
+  const order = await main(page).locator('section.card').evaluateAll(els => els.map(e => e.id || e.querySelector('h2')?.textContent || ''));
+  expect(order.at(-1), 'insights come last').toBe('chatter-insights');
 });
 
 test('Chatters: column picker hides and restores columns, choice survives reload', async ({ page }) => {

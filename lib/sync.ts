@@ -4,6 +4,7 @@ import { getChatMessages, getFan, getFanNotes, listAccounts, listActiveFans, lis
 import { dayRangeUtc } from '@/lib/time';
 import { computeChatState, computeWelcomeStatus } from '@/lib/welcome';
 import { checkNotes, parseNotesTemplate } from '@/lib/targets';
+import { pickChatsToRefresh } from '@/lib/insights';
 
 type Db = ReturnType<typeof createAdminClient>;
 
@@ -96,6 +97,16 @@ async function syncAccountRange(db: Db, account: OmAccount, start: string, end: 
   return { subscriptions: subRows.length, transactions: txRows.length };
 }
 
+async function saveChatState(db: Db, accountId: number, fanId: string, chat: ReturnType<typeof computeChatState>) {
+  if (!chat.lastFanMsgAt && !chat.lastOurMsgAt) return;
+  await check(db.from('bt_chat_state').upsert({
+    om_account_id: accountId, fan_id: fanId,
+    last_fan_msg_at: chat.lastFanMsgAt, last_our_msg_at: chat.lastOurMsgAt,
+    last_ppv_sent_at: chat.lastPpvSentAt, last_ppv_price: chat.lastPpvPrice,
+    updated_at: new Date().toISOString(),
+  }, { onConflict: 'om_account_id,fan_id' }), 'Chat-Stand speichern');
+}
+
 // Prüft für alle Subs im Fenster den Welcome-Status. Bereits beantwortete Abos werden übersprungen.
 export async function refreshWelcomeStatus(db: Db, hours = newSubWindowHours(), budgetMs = 200_000) {
   const since = new Date(Date.now() - hours * 3600_000).toISOString();
@@ -145,14 +156,7 @@ export async function refreshWelcomeStatus(db: Db, hours = newSubWindowHours(), 
           await markChatUnread(accountId, s.fan_id).then(() => { restoredUnread++; },
             e => { errors.push(`Ungelesen ${accountId}/${s.fan_id}: ${(e as Error).message}`); });
         }
-        if (chat.lastFanMsgAt || chat.lastOurMsgAt) {
-          await check(db.from('bt_chat_state').upsert({
-            om_account_id: accountId, fan_id: s.fan_id,
-            last_fan_msg_at: chat.lastFanMsgAt, last_our_msg_at: chat.lastOurMsgAt,
-            last_ppv_sent_at: chat.lastPpvSentAt, last_ppv_price: chat.lastPpvPrice,
-            updated_at: new Date().toISOString(),
-          }, { onConflict: 'om_account_id,fan_id' }), 'Chat-Stand speichern');
-        }
+        await saveChatState(db, accountId, s.fan_id, chat);
         await check(db.from('bt_welcome_status').upsert({
           om_account_id: accountId,
           fan_id: s.fan_id,
@@ -284,22 +288,24 @@ export async function backfillHistory(db: Db, accounts: OmAccount[], deadline: n
   const errors: string[] = [];
   const done: Record<string, string> = {};
   const limit = Date.now() - maxDays * 86400_000;
-  for (const account of accounts) {
-    if (Date.now() > deadline) break;
+  // Creator parallel (Rate-Limit gilt pro Creator), je Creator so viele 30-Tage-Stücke, wie die Zeit erlaubt.
+  await Promise.all(accounts.map(async account => {
     const key = `history:${account.id}`;
     try {
       const { data } = await db.from('bt_sync_state').select('value').eq('key', key).maybeSingle();
-      const earliest = Date.parse((data?.value as { earliest?: string } | null)?.earliest ?? '') || Date.now() - 30 * 86400_000;
-      if (earliest <= limit) continue;
-      const start = Math.max(limit, earliest - chunkDays * 86400_000);
-      await syncAccountRange(db, account, new Date(start).toISOString(), new Date(earliest).toISOString());
-      const value = { earliest: new Date(start).toISOString(), complete: start <= limit };
-      await check(db.from('bt_sync_state').upsert({ key, value, updated_at: new Date().toISOString() }, { onConflict: 'key' }), 'Stand speichern');
-      done[account.username ?? String(account.id)] = value.earliest.slice(0, 10);
+      let earliest = Date.parse((data?.value as { earliest?: string } | null)?.earliest ?? '') || Date.now() - 30 * 86400_000;
+      while (earliest > limit && Date.now() < deadline) {
+        const start = Math.max(limit, earliest - chunkDays * 86400_000);
+        await syncAccountRange(db, account, new Date(start).toISOString(), new Date(earliest).toISOString());
+        const value = { earliest: new Date(start).toISOString(), complete: start <= limit };
+        await check(db.from('bt_sync_state').upsert({ key, value, updated_at: new Date().toISOString() }, { onConflict: 'key' }), 'Stand speichern');
+        done[account.username ?? String(account.id)] = value.earliest.slice(0, 10);
+        earliest = start;
+      }
     } catch (e) {
       errors.push(`Historie ${account.username ?? account.id}: ${(e as Error).message}`);
     }
-  }
+  }));
   return { done, errors };
 }
 
@@ -309,6 +315,55 @@ export async function syncActiveFans(db: Db, accounts: OmAccount[]) {
     const ids = await listActiveFans(account.id);
     await check(db.from('bt_sync_state').upsert({ key: `active_fans:${account.id}`, value: { at: new Date().toISOString(), fan_ids: ids.slice(0, 5000) }, updated_at: new Date().toISOString() }, { onConflict: 'key' }), 'Aktive Fans speichern');
   }));
+}
+
+/**
+ * Chat-Stand der Fans mit Chat-Aktivität (2 Tage) auffrischen, damit „wartet“ und „letzter Chat“ auch ohne
+ * Webhook stimmen. Reihenfolge: nie gelesene bzw. am längsten nicht gelesene zuerst, bei Gleichstand höhere Ausgaben.
+ * Wie beim Welcome-Check: der Abruf markiert den Chat als gelesen, schrieb der Fan zuletzt, wird er wieder ungelesen.
+ */
+export async function refreshActiveChats(db: Db, accounts: OmAccount[], budgetMs: number, staleMin = 15) {
+  const deadline = Date.now() + budgetMs;
+  const errors: string[] = [];
+  let checked = 0, restoredUnread = 0, open = 0;
+  await Promise.all(accounts.map(async account => {
+    try {
+      const { data: st } = await db.from('bt_sync_state').select('value').eq('key', `active_fans:${account.id}`).maybeSingle();
+      const ids = ((st?.value as { fan_ids?: string[] } | null)?.fan_ids ?? []).map(String);
+      if (!ids.length) return;
+      const state = new Map<string, number>();
+      const spent = new Map<string, number>();
+      for (let i = 0; i < ids.length; i += 200) {
+        const part = ids.slice(i, i + 200);
+        const [cs, fs] = await Promise.all([
+          db.from('bt_chat_state').select('fan_id, updated_at').eq('om_account_id', account.id).in('fan_id', part),
+          db.from('bt_fan_summary').select('fan_id, spent').eq('om_account_id', account.id).in('fan_id', part),
+        ]);
+        for (const r of (cs.data ?? []) as { fan_id: string; updated_at: string }[]) state.set(String(r.fan_id), Date.parse(r.updated_at));
+        for (const r of (fs.data ?? []) as { fan_id: string; spent: number }[]) spent.set(String(r.fan_id), Number(r.spent) || 0);
+      }
+      const todo = pickChatsToRefresh(ids, state, spent, Date.now(), staleMin);
+      for (const fanId of todo) {
+        if (Date.now() > deadline) { open++; continue; }
+        try {
+          const messages = await getChatMessages(account.id, fanId, 30);
+          const chat = computeChatState(messages);
+          if (chat.fanWroteLast) {
+            await markChatUnread(account.id, fanId).then(() => { restoredUnread++; },
+              e => { errors.push(`Ungelesen ${account.id}/${fanId}: ${(e as Error).message}`); });
+          }
+          await saveChatState(db, account.id, fanId, chat);
+          checked++;
+        } catch (e) {
+          errors.push(`Chat ${account.id}/${fanId}: ${(e as Error).message}`);
+          if (errors.length > 20) return;
+        }
+      }
+    } catch (e) {
+      errors.push(`Aktive Chats ${account.username ?? account.id}: ${(e as Error).message}`);
+    }
+  }));
+  return { checked, restoredUnread, open, errors };
 }
 
 export async function loadSetting<T = unknown>(db: Db, key: string): Promise<T | null> {
@@ -397,9 +452,12 @@ export async function runSync(kind: 'cron' | 'manual', days: number, defer?: Def
       detail.welcomeCampaigns = campaigns.saved;
       detail.massMessages = mass.saved;
       errors.push(...campaigns.errors, ...mass.errors);
-      const welcome = await refreshWelcomeStatus(db, undefined, Math.min(170_000, deadline - Date.now() - 80_000));
+      const welcome = await refreshWelcomeStatus(db, undefined, Math.min(140_000, deadline - Date.now() - 120_000));
       detail.welcome = { checked: welcome.checked, postponed: welcome.postponed, restoredUnread: welcome.restoredUnread, skippedReplied: welcome.skippedReplied };
       errors.push(...welcome.errors.slice(0, 20));
+      const chats = await refreshActiveChats(db, accounts, Math.min(45_000, deadline - Date.now() - 75_000));
+      detail.activeChats = { checked: chats.checked, open: chats.open, restoredUnread: chats.restoredUnread };
+      errors.push(...chats.errors.slice(0, 10));
       const notes = await checkNewSubNotes(db, Math.min(deadline - 40_000, Date.now() + 40_000));
       detail.notes = { checked: notes.checked, open: notes.open };
       errors.push(...notes.errors.slice(0, 10));
