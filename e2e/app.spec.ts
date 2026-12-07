@@ -8,6 +8,7 @@ const PAGES = [
   { path: '/insights', nav: 'Insights', refresh: true },
   { path: '/alerts', nav: 'Alerts', refresh: true },
   { path: '/fans', nav: 'Fan Priority', refresh: true },
+  { path: '/notes', nav: 'Notes', refresh: true },
   { path: '/messages', nav: 'Mass Messages', refresh: true },
   { path: '/revenue', nav: 'Revenue & Conversion', refresh: true },
   { path: '/', nav: 'Overview', refresh: true },
@@ -115,7 +116,7 @@ test('New Subs: notes open, chat link is copied for OnlyMonsters', async ({ page
   if (await notes.count()) {
     await notes.first().click();
     const box = main(page).locator('.notes').first();
-    await expect(box.getByRole('button')).toHaveAttribute('aria-expanded', 'true', { timeout: 20_000 });
+    await expect(box.locator('button[aria-expanded]')).toHaveAttribute('aria-expanded', 'true', { timeout: 20_000 });
     await box.getByRole('button', { name: 'Hide notes' }).click();
     await expect(box.getByRole('button', { name: 'Notes', exact: true })).toBeVisible();
   } else {
@@ -137,6 +138,34 @@ test('New Subs: notes open, chat link is copied for OnlyMonsters', async ({ page
   for (let i = 0; i < Math.min(await external.count(), 5); i++) {
     await expect(external.nth(i)).toHaveAttribute('href', /^https:\/\//);
     await expect(external.nth(i)).toHaveAttribute('target', '_blank');
+  }
+});
+
+test('Notes: AI summaries and OnlyMonsters notes, search, AI button', async ({ page }) => {
+  await visit(page, '/notes?range=30d&view=all');
+  const rows = main(page).locator('tbody tr');
+  await expect(rows.first()).toBeVisible();
+  if (process.env.E2E_MOCK === '1') {
+    // Drei Testnotizen plus OM-Notizen, die andere Tests beim Öffnen von „Notes“ schon gesammelt haben.
+    expect(await rows.count()).toBeGreaterThanOrEqual(3);
+    await expect(main(page)).toContainText('Birthday 12.01.');
+    await expect(main(page).locator('.ai-fields').first()).toContainText('Nurse');
+    // Leere KI-Felder als Strich, nie leer.
+    await expect(main(page).locator('.ai-fields dd.muted').first()).toHaveText('—');
+    const search = main(page).getByRole('searchbox', { name: 'Search notes' });
+    await search.fill('night');
+    await main(page).getByRole('button', { name: 'Search' }).click();
+    await page.waitForURL(url => url.searchParams.get('q') === 'night');
+    await settled(page);
+    await expect(rows).toHaveCount(1);
+    await expect(rows.first()).toContainText('night shifts');
+    await expect(main(page).getByRole('searchbox', { name: 'Search notes' })).toHaveValue('night');
+  }
+  // Ohne Anthropic-Key (Mock) gibt es keinen KI-Button, nur den Hinweis für den Admin.
+  if (process.env.E2E_MOCK === '1') {
+    await expect(main(page).locator('.notice')).toContainText('ANTHROPIC_API_KEY');
+    await visit(page, '/fans');
+    await expect(main(page).getByTestId('ai-summary')).toHaveCount(0);
   }
 });
 

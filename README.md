@@ -41,6 +41,11 @@ aus der OnlyMonsters-API; OnlyFans wird nie direkt angesprochen.
   Migration 007: `fan_scan_at`, `scanned_from`, `scan_complete`); zeigt Fan Priority noch ungelesene Chats, liest die Seite sie danach im Hintergrund
   (`after`, `lib/fan-chat-scan.ts`, ~45 s, Sperre `chatscan:lock`). Ohne Fan-Nachricht in den gelesenen Nachrichten: „3mo+“. Kürzere Abrufe überschreiben
   bekannte Zeitpunkte nie (`mergeChatState`). Abonniert seit ohne Abo in der Historie: „before <Historienbeginn>“.
+- **Notes** (unter Work, Migration 008 `bt_fan_notes`): OnlyMonsters AI Tools → Notes hat keine API (OpenAPI-Spec `omapi.onlymonster.ai/docs/json`,
+  7.12.2026). Darum zwei Quellen: (1) in OM gespeicherte Fan-Notizen (auch AI Notes nach „Save to fan notes“) kopiert der Abgleich für Fans,
+  die in 14 Tagen geschrieben haben (`collectOmNotes`, je Fan 1×/Tag), und jedes Öffnen von „Notes“ an einem Fan; (2) eigener Button
+  „AI summary“ (Fan Priority, New Subs, Notes): liest bis 300 Chat-Nachrichten, setzt den Chat danach wieder auf ungelesen, Claude schreibt die Felder
+  der Notiz-Vorlage plus Spending/Promises/Next topics/Avoid (`lib/ai-notes.ts`, `lib/fan-notes.ts`). Button nur mit `ANTHROPIC_API_KEY` in Vercel.
 - **Mass Messages**: Mass Messages und Priority-Kampagnen aus OnlyMonsters (`bt_mass_messages`), gesendet → gesehen → gekauft,
   Ranking nach Umsatz/Kaufquote/View-Rate/schwächste, wochenweise je Creator.
 - **Revenue & Conversion**: Umsatz nach Quelle × neue/alte Subs (neu = erstes Abo ≤ 30 Tage vor der Zahlung), Top-Spender,
@@ -98,7 +103,8 @@ das To-Do-Projekt ist pausiert). Alle Tabellen und Funktionen tragen das Präfix
    Die *Site URL* des Social Trackers nicht ändern.
 4. **Vercel** → neues Projekt aus `Gantrit/safari-backend-tool` → Environment Variables aus `.env.example`:
    `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` (aus dem Social-Tracker-Projekt),
-   `ONLYMONSTER_API_KEY`, `CRON_SECRET` (beliebiger langer Zufallswert), optional `APP_TIMEZONE`, `NEW_SUB_WINDOW_HOURS`.
+   `ONLYMONSTER_API_KEY`, `CRON_SECRET` (beliebiger langer Zufallswert), optional `APP_TIMEZONE`, `NEW_SUB_WINDOW_HOURS`,
+   optional `ANTHROPIC_API_KEY` (KI-Zusammenfassungen unter Notes).
 5. Deploy, einloggen, „Jetzt aktualisieren“ klicken.
 6. **OnlyMonsters → API → Webhooks**: URL `https://<vercel-adresse>/api/webhooks/onlymonster`,
    Events `fans.subscription.new_subscriber` und `chat.message`. Das Secret wird nur einmal angezeigt:

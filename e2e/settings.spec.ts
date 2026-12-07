@@ -69,7 +69,7 @@ test('invite: validation, new person, existing login, duplicate', async ({ page,
 
   // Chatter ohne Seiten geht nicht.
   await form.getByLabel('Email').fill('new.chatter@test.local');
-  for (const p of ['Alerts', 'Overview', 'New Subs', 'Welcome Messages', 'Fan Priority', 'Chatters']) await form.getByLabel(p, { exact: true }).uncheck();
+  for (const p of ['Alerts', 'Notes', 'Overview', 'New Subs', 'Welcome Messages', 'Fan Priority', 'Chatters']) await form.getByLabel(p, { exact: true }).uncheck();
   await form.getByRole('button', { name: 'Send invite' }).click();
   await expect(status).toHaveText('Tick at least one page.');
 

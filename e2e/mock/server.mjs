@@ -53,6 +53,7 @@ function matches(row, col, expr) {
     case 'is': ok = raw === 'null' ? v == null : raw === 'true' ? v === true : v === false; break;
     case 'in': { const list = raw.replace(/^\(|\)$/g, '').split(',').map(s => s.replace(/^"|"$/g, '')); ok = list.some(x => cmpVal(v, x) === 0); break; }
     case 'like': { const re = new RegExp(`^${raw.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/[*%]/g, '.*')}$`); ok = v != null && re.test(String(v)); break; }
+    case 'ilike': { const re = new RegExp(`^${raw.replace(/\\([%_\\])/g, '$1').replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/[*%]/g, '.*')}$`, 'i'); ok = v != null && re.test(String(v)); break; }
     case 'cs': { const want = raw.replace(/^\{|\}$/g, '').split(','); ok = Array.isArray(v) && want.every(w => v.map(String).includes(w)); break; }
     default: ok = true;
   }

@@ -99,7 +99,8 @@ export function checkNotes(notes: { title?: string | null; note?: string | null 
   const missing: string[] = [];
   for (const f of fields) {
     const alt = f.synonyms.map(escapeRe).join('|');
-    const line = new RegExp(`(^|\\n)\\s*[-*•]?\\s*(${alt})\\s*[:=\\-–]\\s*\\S`, 'i');
+    // Wert „—“ oder „-“ zählt als leer (so schreibt die KI-Zusammenfassung fehlende Felder).
+    const line = new RegExp(`(^|\\n)\\s*[-*•]?\\s*(${alt})\\s*[:=\\-–]\\s*(?![—–-]\\s*(\\n|$))\\S`, 'i');
     const title = new RegExp(`^\\s*(${alt})\\s*:?\\s*$`, 'i');
     const ok = notes.some(n => line.test(n.note ?? '') || line.test(n.title ?? '') || (title.test(n.title ?? '') && (n.note ?? '').trim().length > 0));
     (ok ? filled : missing).push(f.name);
