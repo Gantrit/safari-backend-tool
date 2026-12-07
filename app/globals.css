@@ -278,3 +278,17 @@ textarea { background: var(--surface2); color: var(--text); border: 1px solid va
 .day-strip { margin: 0 0 16px; }
 thead tr.col-groups th { font-size: 11px; font-weight: 600; color: var(--muted); border-bottom: 0; padding-bottom: 0; white-space: normal; }
 td[data-col] .pill { margin-bottom: 4px; }
+
+/* Notizen: KI-Felder, Quellen, Suche */
+.ai-note { margin-top: 6px; max-width: 420px; background: var(--surface2); border-radius: 8px; padding: 8px 10px; }
+.ai-summary { margin: 0 0 6px; }
+.ai-fields { display: grid; gap: 2px; margin: 0; font-size: 13px; }
+.ai-fields > div { display: grid; grid-template-columns: 140px 1fr; gap: 8px; }
+.ai-fields dt { color: var(--muted); }
+.ai-fields dd { margin: 0; }
+.note-cell { min-width: 280px; max-width: 520px; font-size: 13px; }
+.note-cell .pre { white-space: pre-wrap; }
+.pill.src-ai { background: rgba(91,141,239,.15); color: var(--blue); }
+.pill.src-om { background: rgba(52,201,122,.14); color: var(--green); }
+.note-search { display: flex; gap: 6px; align-items: center; }
+.note-search input[type=search] { background: var(--surface2); border: 1px solid var(--border, transparent); color: inherit; border-radius: 8px; padding: 6px 10px; min-width: 200px; }

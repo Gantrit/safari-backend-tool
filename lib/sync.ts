@@ -4,6 +4,7 @@ import { getChatMessages, getChatMessagesPage, getFan, getFanNotes, listAccounts
 import { dayRangeUtc } from '@/lib/time';
 import { computeChatState, computeWelcomeStatus } from '@/lib/welcome';
 import { checkNotes, parseNotesTemplate } from '@/lib/targets';
+import { collectOmNotes, saveOmNotes } from '@/lib/notes-store';
 import { mergeChatState, pickChatsToRefresh } from '@/lib/insights';
 
 type Db = ReturnType<typeof createAdminClient>;
@@ -99,7 +100,7 @@ async function syncAccountRange(db: Db, account: OmAccount, start: string, end: 
 
 type ScanInfo = { fan_scan_at: string; scanned_from: string | null; scan_complete: boolean };
 
-async function saveChatState(db: Db, accountId: number, fanId: string, chat: ReturnType<typeof computeChatState>, scan?: ScanInfo) {
+export async function saveChatState(db: Db, accountId: number, fanId: string, chat: ReturnType<typeof computeChatState>, scan?: ScanInfo) {
   if (!chat.lastFanMsgAt && !chat.lastOurMsgAt && !scan) return;
   const { data: prev } = await db.from('bt_chat_state').select('last_fan_msg_at, last_our_msg_at, last_ppv_sent_at, last_ppv_price')
     .eq('om_account_id', accountId).eq('fan_id', fanId).maybeSingle();
@@ -467,6 +468,7 @@ export async function checkNewSubNotes(db: Db, deadline: number) {
       try {
         await new Promise(res => setTimeout(res, 350));
         const notes = await getFanNotes(accountId, r.fan_id);
+        await saveOmNotes(db, accountId, r.fan_id, notes);
         const result = checkNotes(notes, fields);
         await check(db.from('bt_fan_notes_check').upsert({
           om_account_id: accountId, fan_id: r.fan_id, filled: result.filled, missing: result.missing, note_count: notes.length,
@@ -542,6 +544,10 @@ export async function runSync(kind: 'cron' | 'manual', days: number, defer?: Def
       const notes = await checkNewSubNotes(db, Math.min(deadline - 40_000, Date.now() + 40_000));
       detail.notes = { checked: notes.checked, open: notes.open };
       errors.push(...notes.errors.slice(0, 10));
+      // OM-Fan-Notizen (auch aus OM AI Notes per „Save to fan notes“) in bt_fan_notes sammeln.
+      const collected = await collectOmNotes(db, Math.min(deadline - 35_000, Date.now() + 25_000));
+      detail.notesCollected = { checked: collected.checked, saved: collected.saved, open: collected.open };
+      errors.push(...collected.errors.slice(0, 10));
       const history = await backfillHistory(db, accounts, deadline - 30_000);
       detail.history = history.done;
       errors.push(...history.errors);

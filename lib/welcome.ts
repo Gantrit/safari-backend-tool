@@ -9,6 +9,8 @@ export type OmMessage = {
   is_new?: boolean | null;
   created_at: string;
   price?: number | null;
+  text?: string | null;
+  media_count?: number | null;
   sender?: { type?: string | null; user_id?: string | number | null } | null;
 };
 

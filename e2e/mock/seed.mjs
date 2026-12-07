@@ -64,6 +64,11 @@ export function seed() {
     ],
     bt_fan_notes_check: welcome.filter(w => w.status === 'replied').slice(0, 3).map((w, i) => ({ om_account_id: w.om_account_id, fan_id: w.fan_id, filled: ['Name', 'Age'], missing: i ? ['From', 'Job', 'Relationship', 'Likes'] : [], note_count: 1, checked_at: iso(now - 3_600_000) })),
     bt_fan_summary: fanSummary(subs, txs),
+    bt_fan_notes: [
+      { id: 'a1', om_account_id: 101, fan_id: '5002', source: 'ai', om_note_id: null, title: 'AI summary', note: 'Name: Mike\nJob: Nurse\n\nLikes gym pics.', summary: 'Regular buyer, likes gym pics.', fields: [{ label: 'Name', value: 'Mike' }, { label: 'Job', value: 'Nurse' }, { label: 'Avoid', value: '' }], pinned: false, created_by: 'admin@test.local', message_count: 42, created_at: iso(now - 3_600_000), updated_at: iso(now - 3_600_000), collected_at: iso(now - 3_600_000) },
+      { id: 'o1', om_account_id: 101, fan_id: '5002', source: 'om', om_note_id: 'n7', title: 'Likes', note: 'Feet, gym pics', summary: null, fields: null, pinned: true, created_by: null, message_count: null, created_at: iso(now - 2 * 86_400_000), updated_at: iso(now - 2 * 86_400_000), collected_at: iso(now - 86_400_000) },
+      { id: 'o2', om_account_id: 102, fan_id: '5030', source: 'om', om_note_id: 'n8', title: null, note: 'Birthday 12.01., works night shifts', summary: null, fields: null, pinned: false, created_by: null, message_count: null, created_at: iso(now - 5 * 86_400_000), updated_at: iso(now - 5 * 86_400_000), collected_at: iso(now - 86_400_000) },
+    ],
   };
 }
 

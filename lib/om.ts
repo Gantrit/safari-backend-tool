@@ -142,6 +142,31 @@ export async function getChatMessagesPage(omAccountId: number, fanId: string, li
   }
 }
 
+/**
+ * Neueste Nachrichten eines Chats über mehrere Seiten (je 100, älter per message_id), höchstens `max`, neueste zuerst.
+ * Markiert den Chat auf OnlyFans als gelesen: danach bei Bedarf markChatUnread.
+ */
+export async function getChatHistory(omAccountId: number, fanId: string, max = 300) {
+  const path = `/api/v0/accounts/${omAccountId}/chats/${encodeURIComponent(fanId)}/messages`;
+  const all: OmMessage[] = [];
+  let before: string | undefined;
+  while (all.length < max) {
+    let page: { items?: OmMessage[]; has_more?: boolean };
+    try {
+      page = await perAccount(`account:${omAccountId}`, () => omGet<{ items?: OmMessage[]; has_more?: boolean }>(path, { limit: 100, message_id: before }));
+    } catch (error) {
+      if (error instanceof OmError && error.status === 404) break;
+      throw error;
+    }
+    const items = page.items ?? [];
+    all.push(...items);
+    const last = items[items.length - 1];
+    if (!page.has_more || !items.length || !last || String(last.id) === before) break;
+    before = String(last.id);
+  }
+  return all.slice(0, max);
+}
+
 export function getFan(omAccountId: number, fanId: string) {
   return perAccount(`account:${omAccountId}`, () =>
     omGet<{ username?: string | null; custom_name?: string | null }>(

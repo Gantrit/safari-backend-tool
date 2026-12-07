@@ -233,7 +233,7 @@ export default async function NewSubs({ searchParams }: { searchParams: Promise<
                 {creatorLabel(creator)}<span className="muted small">{rowsPerCreator.get(s.om_account_id) ?? 0} {L.fanListShown} · {L.creatorHead(cc?.total ?? 0, cc?.open ?? 0)}</span>
               </th></tr>}
               <tr className="fan-row">
-                <td><strong>{fanName}</strong>{fan?.username && fan.username !== fanName && <div className="muted small">@{fan.username}</div>}<FanNotes account={s.om_account_id} fan={s.fan_id} lang={t.lang} /></td>
+                <td><strong>{fanName}</strong>{fan?.username && fan.username !== fanName && <div className="muted small">@{fan.username}</div>}<FanNotes account={s.om_account_id} fan={s.fan_id} lang={t.lang} ai={!!process.env.ANTHROPIC_API_KEY} /></td>
                 <td><Ago iso={s.subscribed_at} now={now} lang={t.lang} /><div className="muted small"><LocalTime lang={t.lang} iso={s.subscribed_at} withDate /></div></td>
                 <td><span className={`pill group-${group}`}>{L.groupShort[group]}</span></td>
                 <td>{s.price_gross === 0 ? L.free : s.price_gross != null ? `$${s.price_gross}` : '—'}{s.type && <div className="muted small">{s.type}</div>}</td>

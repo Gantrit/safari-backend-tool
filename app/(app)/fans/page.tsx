@@ -207,7 +207,7 @@ export default async function Fans({ searchParams }: { searchParams: Promise<Rec
           const subActive = r.f.expires_at ? isActiveSub(r.f, now) : null;
           return <tr key={r.k} data-segment={r.segment} data-waiting={r.waitingMin != null ? '1' : undefined}>
             <td className="muted">{i + 1}</td>
-            <td><FanCell fanId={r.f.fan_id} fan={names.get(r.k)} creator={creatorOf.get(r.f.om_account_id)} lang={t.lang} /><FanNotes account={r.f.om_account_id} fan={r.f.fan_id} lang={t.lang} /></td>
+            <td><FanCell fanId={r.f.fan_id} fan={names.get(r.k)} creator={creatorOf.get(r.f.om_account_id)} lang={t.lang} /><FanNotes account={r.f.om_account_id} fan={r.f.fan_id} lang={t.lang} ai={!!process.env.ANTHROPIC_API_KEY} /></td>
             <td>{creatorLabel(creatorOf.get(r.f.om_account_id))}</td>
             <td><span className={`pill seg-${r.segment}`} title={hints[r.segment]}>{F.segments[r.segment]}</span></td>
             <td className="num"><strong>{money(r.spent)}</strong></td>
