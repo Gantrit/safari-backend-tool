@@ -292,3 +292,64 @@ td[data-col] .pill { margin-bottom: 4px; }
 .pill.src-om { background: rgba(52,201,122,.14); color: var(--green); }
 .note-search { display: flex; gap: 6px; align-items: center; }
 .note-search input[type=search] { background: var(--surface2); border: 1px solid var(--border, transparent); color: inherit; border-radius: 8px; padding: 6px 10px; min-width: 200px; }
+
+/* Creator-Tab */
+.pill.src-manual { background: rgba(200,169,106,.2); color: var(--accent-soft); }
+.warn-text { color: var(--amber); }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.row.spread { justify-content: space-between; align-items: flex-start; }
+.creator-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; margin-bottom: 16px; }
+.creator-card { display: flex; flex-direction: column; gap: 10px; transition: border-color .15s; }
+.creator-card:hover { border-color: var(--accent); }
+.creator-card h2 { margin: 0; font-size: 17px; }
+.creator-head p { margin: 2px 0 0; }
+.mini-kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 0; }
+.mini-kpis dt { color: var(--muted); font-size: 11px; }
+.mini-kpis dd { margin: 0; font-weight: 700; font-size: 16px; }
+.fan-notes-box summary { cursor: pointer; font-weight: 600; }
+.fan-notes-box[open] summary { margin-bottom: 8px; }
+.note-peek { font-weight: 400; }
+.note-list { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 8px; }
+.note-list li { background: var(--surface2); border-radius: 8px; padding: 8px 10px; }
+.note-form { display: grid; gap: 6px; margin: 6px 0; }
+.note-form input, .roster-form input:not([type=checkbox]):not([type=radio]), .roster-form select, .mm-slot input, .mm-slot select, .week-nav input, .week-actions input {
+  background: var(--surface2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; font: inherit;
+}
+.roster-form { display: grid; gap: 12px; margin-top: 12px; }
+.roster-form label:not(.check) { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
+.roster-form .accounts { border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; display: flex; flex-wrap: wrap; gap: 8px 18px; }
+.roster-form legend { color: var(--accent); font-weight: 700; font-size: 12px; padding: 0 6px; }
+
+/* MM-Plan */
+.week-nav { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.week-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.week-status { margin-bottom: 16px; }
+.pill.wk-draft { background: var(--surface2); color: var(--muted); }
+.pill.wk-submitted { background: rgba(224,164,58,.15); color: var(--amber); }
+.pill.wk-approved { background: rgba(52,201,122,.14); color: var(--green); }
+.pill.wk-changes { background: rgba(226,106,90,.15); color: var(--red); }
+.mm-grid th[scope=row] { white-space: nowrap; vertical-align: top; }
+.mm-grid td { vertical-align: top; min-width: 230px; }
+.mm-grid tr.is-today th[scope=row] { color: var(--accent); }
+.mm-slot { display: grid; gap: 4px; padding: 8px 10px; border-radius: 10px; background: var(--surface2); border-left: 3px solid var(--border); min-height: 64px; }
+.mm-slot.empty { background: none; border: 1px dashed var(--border); place-items: center; }
+.mm-slot[data-status=ready] { border-left-color: var(--blue); }
+.mm-slot[data-status=sent] { border-left-color: var(--green); }
+.mm-slot[data-status=skipped] { opacity: .6; }
+.mm-slot.editing label { display: grid; gap: 3px; font-size: 12px; color: var(--muted); }
+.mm-slot.editing textarea { padding: 6px 8px; }
+.mm-meta, .mm-foot { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.mm-text { margin: 0; font-weight: 600; white-space: pre-wrap; }
+.mm-instr { margin: 0; }
+.mm-instr.pre, .pre { white-space: pre-wrap; }
+.mm-stats { margin: 0; color: var(--accent-soft); }
+.pill.kind-audio { background: rgba(155,77,224,.15); color: var(--violet); }
+.pill.kind-picture { background: rgba(91,141,239,.15); color: var(--blue); }
+.pill.kind-video { background: rgba(224,86,154,.15); color: var(--pink); }
+.pill.kind-eyecatcher { background: rgba(200,169,106,.2); color: var(--accent-soft); }
+.pill.st-ready { background: rgba(91,141,239,.15); color: var(--blue); }
+.pill.st-sent { background: rgba(52,201,122,.14); color: var(--green); }
+.import-box { display: grid; gap: 8px; margin-top: 10px; }
+.rules ul { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 4px; }
+details.card summary { cursor: pointer; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }

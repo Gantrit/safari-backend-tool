@@ -38,7 +38,7 @@ const en = {
     main: 'Main navigation', backend: 'Backend', traffic: 'Traffic', overview: 'Overview', subs: 'New Subs',
     welcome: 'Welcome Messages', chatter: 'Chatters', social: 'Social Media', tracker: 'Social Tracker ↗',
     phoneFarm: 'Phone Farm', soon: 'soon', phoneFarmHint: 'Phone Farm link coming soon', admin: 'Admin', settings: 'Settings',
-    insights: 'Insights', alerts: 'Alerts', fans: 'Fan Priority', messages: 'Mass Messages', revenue: 'Revenue & Conversion', work: 'Work', notes: 'Notes',
+    insights: 'Insights', alerts: 'Alerts', fans: 'Fan Priority', messages: 'Mass Messages', revenue: 'Revenue & Conversion', work: 'Work', notes: 'Notes', creators: 'Creators', massplan: 'MM Plan',
   },
   range: {
     labels: {
@@ -142,7 +142,7 @@ const en = {
       title: 'Notes',
       intro: 'AI summaries from the dashboard and fan notes saved in OnlyMonsters, collected per fan. OnlyMonsters AI Notes appear here once a chatter clicks “Save to fan notes” in OM.',
       kpis: { notes: 'Notes', ai: 'AI summaries', om: 'OnlyMonsters notes', fans: 'Fans' },
-      source: { all: 'All', ai: 'AI summary', om: 'OnlyMonsters' },
+      source: { all: 'All', ai: 'AI summary', om: 'OnlyMonsters', manual: 'Team' },
       view: { latest: 'Latest per fan', all: 'All notes' },
       cols: { fan: 'Fan', creator: 'Creator', source: 'Source', note: 'Note', at: 'Date', by: 'By' },
       search: 'Search notes', searchBtn: 'Search', clear: 'Clear',
@@ -163,7 +163,7 @@ const en = {
     team: 'Team', invite: 'Invite someone', email: 'Email', name: 'Name', role: 'Role', pages: 'Pages', status: 'Status',
     roles: { admin: 'Admin', chatter: 'Chatter' } as Record<'admin' | 'chatter', string>,
     roleHints: { admin: 'sees everything, manages the team', chatter: 'sees the pages ticked below' } as Record<'admin' | 'chatter', string>,
-    pageNames: { insights: 'Insights', alerts: 'Alerts', overview: 'Overview', subs: 'New Subs', welcome: 'Welcome Messages', fans: 'Fan Priority', messages: 'Mass Messages', revenue: 'Revenue & Conversion', chatter: 'Chatters', traffic: 'Traffic', notes: 'Notes' } as Record<PageKey, string>,
+    pageNames: { insights: 'Insights', alerts: 'Alerts', overview: 'Overview', subs: 'New Subs', welcome: 'Welcome Messages', fans: 'Fan Priority', messages: 'Mass Messages', revenue: 'Revenue & Conversion', chatter: 'Chatters', traffic: 'Traffic', notes: 'Notes', creators: 'Creators', massplan: 'MM Plan' } as Record<PageKey, string>,
     allPages: 'all pages', defaultPages: 'default', sendInvite: 'Send invite', sending: 'Sending…', save: 'Save', saving: 'Saving…', saved: 'Saved',
     active: 'Active', revoked: 'Access revoked', invited: 'Invited', you: 'you',
     revoke: 'Revoke access', restore: 'Give access again', remove: 'Remove', confirmRemove: 'Remove for good?', yesRemove: 'Yes, remove', cancel: 'Cancel', edit: 'Edit',
@@ -221,7 +221,7 @@ const de: Dict = {
     main: 'Hauptnavigation', backend: 'Backend', traffic: 'Traffic', overview: 'Overview', subs: 'Neue Subs',
     welcome: 'Welcome-Messages', chatter: 'Chatter', social: 'Social Media', tracker: 'Social Tracker ↗',
     phoneFarm: 'Phone Farm', soon: 'bald', phoneFarmHint: 'Kopplung mit der Phone Farm folgt', admin: 'Admin', settings: 'Einstellungen',
-    insights: 'Insights', alerts: 'Alarme', fans: 'Fan-Priorität', messages: 'Mass Messages', revenue: 'Umsatz & Conversion', work: 'Arbeit', notes: 'Notizen',
+    insights: 'Insights', alerts: 'Alarme', fans: 'Fan-Priorität', messages: 'Mass Messages', revenue: 'Umsatz & Conversion', work: 'Arbeit', notes: 'Notizen', creators: 'Creator', massplan: 'MM-Plan',
   },
   range: {
     labels: {
@@ -325,7 +325,7 @@ const de: Dict = {
       title: 'Notizen',
       intro: 'KI-Zusammenfassungen aus dem Dashboard und in OnlyMonsters gespeicherte Fan-Notizen, je Fan gesammelt. OnlyMonsters AI Notes erscheinen hier, sobald ein Chatter in OM „Save to fan notes“ klickt.',
       kpis: { notes: 'Notizen', ai: 'KI-Zusammenfassungen', om: 'OnlyMonsters-Notizen', fans: 'Fans' },
-      source: { all: 'Alle', ai: 'KI-Zusammenfassung', om: 'OnlyMonsters' },
+      source: { all: 'Alle', ai: 'KI-Zusammenfassung', om: 'OnlyMonsters', manual: 'Team' },
       view: { latest: 'Neueste je Fan', all: 'Alle Notizen' },
       cols: { fan: 'Fan', creator: 'Creator', source: 'Quelle', note: 'Notiz', at: 'Datum', by: 'Von' },
       search: 'Notizen durchsuchen', searchBtn: 'Suchen', clear: 'Zurücksetzen',
@@ -346,7 +346,7 @@ const de: Dict = {
     team: 'Team', invite: 'Jemanden einladen', email: 'E-Mail', name: 'Name', role: 'Rolle', pages: 'Seiten', status: 'Status',
     roles: { admin: 'Admin', chatter: 'Chatter' },
     roleHints: { admin: 'sieht alles, verwaltet das Team', chatter: 'sieht die unten angehakten Seiten' },
-    pageNames: { insights: 'Insights', alerts: 'Alarme', overview: 'Overview', subs: 'Neue Subs', welcome: 'Welcome-Messages', fans: 'Fan-Priorität', messages: 'Mass Messages', revenue: 'Umsatz & Conversion', chatter: 'Chatter', traffic: 'Traffic', notes: 'Notizen' },
+    pageNames: { insights: 'Insights', alerts: 'Alarme', overview: 'Overview', subs: 'Neue Subs', welcome: 'Welcome-Messages', fans: 'Fan-Priorität', messages: 'Mass Messages', revenue: 'Umsatz & Conversion', chatter: 'Chatter', traffic: 'Traffic', notes: 'Notizen', creators: 'Creator', massplan: 'MM-Plan' },
     allPages: 'alle Seiten', defaultPages: 'Standard', sendInvite: 'Einladung senden', sending: 'Sendet…', save: 'Speichern', saving: 'Speichert…', saved: 'Gespeichert',
     active: 'Aktiv', revoked: 'Zugang entzogen', invited: 'Eingeladen', you: 'du',
     revoke: 'Zugang entziehen', restore: 'Zugang wieder geben', remove: 'Entfernen', confirmRemove: 'Endgültig entfernen?', yesRemove: 'Ja, entfernen', cancel: 'Abbrechen', edit: 'Bearbeiten',

@@ -46,6 +46,20 @@ aus der OnlyMonsters-API; OnlyFans wird nie direkt angesprochen.
   die in 14 Tagen geschrieben haben (`collectOmNotes`, je Fan 1×/Tag), und jedes Öffnen von „Notes“ an einem Fan; (2) eigener Button
   „AI summary“ (Fan Priority, New Subs, Notes): liest bis 300 Chat-Nachrichten, setzt den Chat danach wieder auf ungelesen, Claude schreibt die Felder
   der Notiz-Vorlage plus Spending/Promises/Next topics/Avoid (`lib/ai-notes.ts`, `lib/fan-notes.ts`). Button nur mit `ANTHROPIC_API_KEY` in Vercel.
+- **Creators** (unter Work, Migration 010, Tan 15.12.): eine Seite pro Creator aus `bt_creator_roster` (Stage-Name, interner Name,
+  OM-Accounts, z. B. Nina = Angelique mit `ninahartman` + `ninareed`; Creator ohne OM-Account wie Naomi/Katanda/Rina sind schon da).
+  Fans von High- zu Low-Spender (`bt_fan_summary`), Filter Spender / Notizen / Account, Namenssuche, Kalender für „Im Zeitraum“.
+  Je Fan alle Notizen in einer Zeile: Team-Notizen (`bt_fan_notes.source = 'manual'`, „Add note“, Autor oder Admin löscht),
+  KI-Zusammenfassungen und OM-Notizen. Admin legt Creator an und bearbeitet sie (Accounts, Sprache und Frist des MM-Plans, aktiv);
+  Creator werden nie gelöscht, nur inaktiv (Alanna, Daten bleiben). Logik `lib/creators.ts`, Tests `tests/creators.test.ts`.
+- **MM Plan** (unter Work, ersetzt das Google Sheet): 3 Mass Messages pro Creator und Tag (Mo–So) mit Typ (Audio, Bild + Text,
+  Video + Text, Eyecatcher), Text, Instruction, Länge, Tageszeit, Preis, Status (geplant, Content da, gesendet, ausgelassen).
+  Wochenfreigabe (`bt_mm_week`): Entwurf → „An Tan zur Freigabe“ → Admin gibt frei oder fordert Änderungen (mit Kommentar);
+  Änderung nach Freigabe setzt die Woche zurück auf Entwurf. Frist: Sonntag vor der Woche, Nina Donnerstag (`plan_due_dow`).
+  Tracking: geplante MM wird der gesendeten OM-Mass-Message zugeordnet (gleicher Creator, gleicher Berliner Tag, ähnlicher Text,
+  oder von Hand verknüpft) und zeigt gesendet / View-Rate / Käufe / Umsatz; nicht geplante OM-Mass-Messages stehen darunter.
+  Import aus Google Sheets per Kopieren/Einfügen (Spalten an der Überschrift erkannt), „Vorwoche kopieren“. Logik `lib/mass-plan.ts`,
+  Tests `tests/mass-plan.test.ts`.
 - **Mass Messages**: Mass Messages und Priority-Kampagnen aus OnlyMonsters (`bt_mass_messages`), gesendet → gesehen → gekauft,
   Ranking nach Umsatz/Kaufquote/View-Rate/schwächste, wochenweise je Creator.
 - **Revenue & Conversion**: Umsatz nach Quelle × neue/alte Subs (neu = erstes Abo ≤ 30 Tage vor der Zahlung), Top-Spender,
@@ -90,7 +104,7 @@ die Follow-ups nach der Welcome-Message, Mass Messages (45 Tage), aktive Fans, d
 Supabase läuft im Projekt des Social Trackers mit (Free-Plan erlaubt nur 2 aktive Projekte;
 das To-Do-Projekt ist pausiert). Alle Tabellen und Funktionen tragen das Präfix `bt_`.
 
-1. **Supabase (Social-Tracker-Projekt)** → SQL Editor → die Dateien in `supabase/migrations/` der Reihe nach ausführen (001, 002, …). 001–006 sind eingespielt (005 = Insights/Alarme am 05.12.2026, 006 = Fan-Aktivität in `bt_fan_summary` am 06.12.2026).
+1. **Supabase (Social-Tracker-Projekt)** → SQL Editor → die Dateien in `supabase/migrations/` der Reihe nach ausführen (001, 002, …). 001–008 und 010 sind eingespielt (005 = Insights/Alarme am 05.12.2026, 006 = Fan-Aktivität in `bt_fan_summary` am 06.12.2026).
    (bereits eingespielt am 03.12.2026).
 2. Team eintragen (Admins aus dem Tracker sind schon drin):
    ```sql

@@ -6,16 +6,17 @@
 export type TeamRole = 'admin' | 'chatter';
 export const ROLES: TeamRole[] = ['admin', 'chatter'];
 
-export type PageKey = 'insights' | 'alerts' | 'overview' | 'subs' | 'welcome' | 'fans' | 'messages' | 'revenue' | 'chatter' | 'traffic' | 'notes';
-export const PAGES: PageKey[] = ['insights', 'alerts', 'notes', 'overview', 'subs', 'welcome', 'fans', 'messages', 'revenue', 'chatter', 'traffic'];
+export type PageKey = 'insights' | 'alerts' | 'overview' | 'subs' | 'welcome' | 'fans' | 'messages' | 'revenue' | 'chatter' | 'traffic' | 'notes' | 'creators' | 'massplan';
+export const PAGES: PageKey[] = ['insights', 'alerts', 'notes', 'creators', 'massplan', 'overview', 'subs', 'welcome', 'fans', 'messages', 'revenue', 'chatter', 'traffic'];
 export const PAGE_PATH: Record<PageKey, string> = {
   insights: '/insights', alerts: '/alerts', overview: '/', subs: '/subs', welcome: '/welcome', fans: '/fans', messages: '/messages',
-  revenue: '/revenue', chatter: '/chatter', traffic: '/traffic', notes: '/notes',
+  revenue: '/revenue', chatter: '/chatter', traffic: '/traffic', notes: '/notes', creators: '/creators', massplan: '/mass-plan',
 };
 export const DEFAULT_PAGES: Record<TeamRole, PageKey[]> = {
   admin: PAGES,
   // Chatter: Alarme, Notizen und Fan-Prioritätenliste sind ihre Arbeitslisten; Insights/Umsatz bleiben beim Admin.
-  chatter: ['alerts', 'notes', 'overview', 'subs', 'welcome', 'fans', 'chatter'],
+  // Creator-Tab (Fan-Notizen) und MM-Plan (Tan 15.12.) gehören ebenfalls zur Arbeit der Chatter.
+  chatter: ['alerts', 'notes', 'creators', 'massplan', 'overview', 'subs', 'welcome', 'fans', 'chatter'],
 };
 
 export type Access = { role: TeamRole; pages: string[] | null };

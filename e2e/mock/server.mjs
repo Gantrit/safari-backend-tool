@@ -2,6 +2,7 @@
 // ohne echte Zugangsdaten: `npm run e2e:mock` baut die App gegen diesen Server und klickt alles durch.
 // Daten sind erfunden (Testdaten), relativ zu „jetzt“. Keine RLS: Rechte prüft hier nur die App selbst.
 import http from 'node:http';
+import crypto from 'node:crypto';
 import { seed, USERS } from './seed.mjs';
 
 const PORT = Number(process.env.MOCK_PORT || 54329);
@@ -100,8 +101,9 @@ async function rest(req, res, table, params) {
       const existing = keys.length ? db[table].find(r => keys.every(k => String(r[k]) === String(row[k]))) : null;
       if (existing && merge) { Object.assign(existing, row); out.push(existing); }
       else if (existing) return send(res, 409, { code: '23505', message: 'duplicate key value violates unique constraint' });
-      else { const r = { created_at: new Date().toISOString(), ...row }; db[table].push(r); out.push(r); }
+      else { const r = { id: crypto.randomUUID(), created_at: new Date().toISOString(), ...row }; db[table].push(r); out.push(r); }
     }
+    if (wantsObject && prefer.includes('return=representation')) return send(res, 201, out[0]);
     return prefer.includes('return=representation') ? send(res, 201, out) : send(res, 201);
   }
   if (req.method === 'PATCH') {

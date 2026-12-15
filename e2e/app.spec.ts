@@ -9,6 +9,7 @@ const PAGES = [
   { path: '/alerts', nav: 'Alerts', refresh: true },
   { path: '/fans', nav: 'Fan Priority', refresh: true },
   { path: '/notes', nav: 'Notes', refresh: true },
+  { path: '/creators', nav: 'Creators', refresh: true },
   { path: '/messages', nav: 'Mass Messages', refresh: true },
   { path: '/revenue', nav: 'Revenue & Conversion', refresh: true },
   { path: '/', nav: 'Overview', refresh: true },
@@ -415,4 +416,141 @@ test('Chatters: column picker hides and restores columns, choice survives reload
   // Sortieren per Klick auf die Spaltenüberschrift
   await main(page).locator('section.card table').last().getByRole('button', { name: /^Avg response/ }).click();
   await expect(main(page).locator('section.card table').last().getByRole('button', { name: /^Avg response ↓/ })).toBeVisible();
+});
+
+// ---------- Creator-Tab und MM-Plan (Tan 15.12.) ----------
+const mock = process.env.E2E_MOCK === '1';
+const money = (s: string) => Number(s.replace(/[^\d.]/g, '')) || 0;
+
+test('Creators: one card per active creator, fans from high to low spender, filters', async ({ page }) => {
+  await visit(page, '/creators');
+  const cards = main(page).locator('a.creator-card');
+  expect(await cards.count(), 'creator cards').toBeGreaterThan(0);
+  if (mock) {
+    await expect(cards).toHaveCount(3);
+    await expect(main(page).locator('a.creator-card[data-creator="old"]')).toHaveCount(0);
+    await expect(main(page).locator('a.creator-card[data-creator="delta"]')).toContainText('No OnlyMonsters account linked yet');
+  }
+  const first = cards.first();
+  const name = (await first.locator('h2').innerText()).split('·')[0].trim();
+  await clickAndWait(page, first, 'creators → first creator');
+  await expect(main(page).locator('h1')).toContainText(name);
+  const spent = await main(page).locator('table.creator-fans tbody tr[data-segment] td:nth-child(4)').allInnerTexts();
+  const values = spent.map(money);
+  expect(values, 'sorted high → low').toEqual([...values].sort((a, b) => b - a));
+  await clickAllFilters(page, page.url().replace(/^https?:\/\/[^/]+/, ''));
+  if (mock) {
+    await visit(page, '/creators/alpha?notes=with');
+    expect(await main(page).locator('table.creator-fans tbody tr[data-segment]').count(), 'fans with notes').toBeGreaterThan(0);
+    await expect(main(page).locator('table.creator-fans tbody tr[data-notes="0"]')).toHaveCount(0);
+    await visit(page, '/creators/alpha?seg=whale');
+    await expect(main(page).locator('tbody tr[data-segment="whale"]')).toHaveCount(1);
+  }
+});
+
+test('Creators: write a note on a fan, see it in the list, delete it', async ({ page }) => {
+  test.skip(!mock, 'writes data: mock only');
+  await visit(page, '/creators/alpha');
+  const row = main(page).locator('table.creator-fans tbody tr[data-segment]').first();
+  await row.locator('details.fan-notes-box summary').click();
+  const text = `Likes football, works nights ${Date.now()}`;
+  await row.getByLabel('Add note').fill(text);
+  await row.getByRole('button', { name: 'Save note' }).click();
+  const note = main(page).locator('.note-list li', { hasText: text });
+  await expect(note).toBeVisible();
+  await expect(note.locator('.pill.src-manual')).toHaveText('Team');
+  await visit(page, '/notes?src=manual');
+  await expect(main(page).locator('tbody')).toContainText(text);
+  await visit(page, '/creators/alpha');
+  const again = main(page).locator('table.creator-fans tbody tr[data-segment]').first();
+  await again.locator('details.fan-notes-box summary').click();
+  const li = again.locator('.note-list li', { hasText: text });
+  await li.getByRole('button', { name: 'Delete' }).click();
+  await li.getByRole('button', { name: 'Delete this note?' }).click();
+  await expect(main(page).locator('.note-list li', { hasText: text })).toHaveCount(0);
+});
+
+test('Creators: admin edits a creator (accounts, plan day)', async ({ page }) => {
+  test.skip(!mock, 'writes data: mock only');
+  await visit(page, '/creators/delta');
+  await main(page).locator('summary', { hasText: 'Edit creator' }).click();
+  const form = main(page).getByRole('form', { name: 'Edit creator' });
+  await form.getByLabel('Niche / branding').fill('Anime, cosplay');
+  await form.getByLabel('MM plan due on').selectOption({ label: 'Thursday' });
+  await form.getByRole('button', { name: 'Save' }).click();
+  await expect(form.getByRole('status')).toHaveText('Saved');
+  await page.reload();
+  await settled(page);
+  await expect(main(page).locator('.page-head')).toContainText('Anime, cosplay');
+  await expect(main(page).locator('.page-head')).toContainText('MM plan due Thu');
+});
+
+test('MM Plan: overview per creator, week navigation, sidebar', async ({ page }) => {
+  await visit(page, '/mass-plan');
+  await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'MM Plan', exact: true })).toHaveAttribute('aria-current', 'page');
+  const rows = main(page).locator('tbody tr[data-creator]');
+  expect(await rows.count(), 'one row per creator').toBeGreaterThan(0);
+  for (const text of await rows.locator('td:nth-child(4)').allInnerTexts()) expect(text).toMatch(/^\d+\/21$/);
+  const nav = main(page).locator('.week-nav .segmented');
+  for (const label of ['Next week', 'Week before', 'This week', 'Week after']) {
+    await clickAndWait(page, nav.getByRole('link', { name: label, exact: true }), `mm plan → ${label}`);
+  }
+  const creators = main(page).locator('.filters .segmented a');
+  const n = await creators.count();
+  for (let i = 0; i < n; i++) {
+    const link = main(page).locator('.filters .segmented a').nth(i);
+    await clickAndWait(page, link, `mm plan creator "${(await link.innerText()).trim()}"`);
+    await expect(main(page).locator('.filters .segmented a').nth(i)).toHaveAttribute('aria-current', 'true');
+    await expect(main(page).locator('table tbody tr').first()).toBeVisible();
+  }
+});
+
+test('MM Plan: plan a message, track the sent one, approve the week, import from the sheet', async ({ page }) => {
+  test.skip(!mock, 'writes data: mock only');
+  const yesterday = new Date(Date.now() - 86_400_000).toLocaleDateString('en-CA', { timeZone: 'Europe/Berlin' });
+  await visit(page, `/mass-plan?c=alpha&w=${yesterday}`);
+  // Geplante MM von gestern wurde in OnlyMonsters gesendet: automatisch zugeordnet, Zahlen sichtbar.
+  const day = main(page).locator(`tr[data-day="${yesterday}"]`);
+  await expect(day.locator('[data-testid="mm-stats"]').first()).toContainText('sent');
+  await expect(day.locator('.mm-slot').first().locator('.pill.st-sent')).toHaveText('Sent');
+  // Neue MM in einem leeren Slot
+  await day.getByRole('button', { name: `+ Add ${yesterday} MM 2` }).click();
+  const form = main(page).getByRole('form', { name: `${yesterday} MM 2` });
+  await form.getByLabel('Type').selectOption({ label: 'Video + text' });
+  await form.getByLabel('Text (caption)').fill('na, schon im Bett? 🙈');
+  await form.getByLabel('Instruction for the creator').fill('POV in bed, black lingerie, evening');
+  await form.getByLabel('Length').fill('5-10 sec');
+  await form.getByLabel('Status').selectOption({ label: 'Content ready' });
+  await form.getByRole('button', { name: 'Save' }).click();
+  const slot2 = day.locator('td').nth(1).locator('.mm-slot');
+  await expect(slot2).toContainText('na, schon im Bett?');
+  await expect(slot2.locator('.pill.kind-video')).toHaveText('Video + text');
+  await expect(slot2.locator('.pill.st-ready')).toHaveText('Content ready');
+  // Freigabe
+  await main(page).getByRole('button', { name: 'Send to Tan for approval' }).click();
+  await expect(main(page).locator('.week-status .pill')).toHaveText('Waiting for approval');
+  await main(page).getByRole('button', { name: 'Request changes' }).click();
+  await main(page).getByLabel('Comment (what to change)').fill('More eyecatchers please');
+  await main(page).locator('.week-actions form').getByRole('button', { name: 'Request changes' }).click();
+  await expect(main(page).locator('.week-status .pill')).toHaveText('Changes requested');
+  await expect(main(page).locator('.week-status')).toContainText('More eyecatchers please');
+  await main(page).getByRole('button', { name: 'Approve plan' }).click();
+  await expect(main(page).locator('.week-status .pill')).toHaveText('Approved');
+  // Import (Kopieren/Einfügen aus Google Sheets), nächste Woche
+  const next = new Date(Date.parse(`${yesterday}T12:00:00Z`) + 7 * 86_400_000).toISOString().slice(0, 10);
+  await visit(page, `/mass-plan?c=alpha&w=${next}`);
+  await main(page).locator('summary', { hasText: 'Import from Google Sheet' }).click();
+  await main(page).getByLabel('Paste rows here').fill('Day\t#\tType\tText\tInstruction\nMonday\t1\tAudio\tGood morning babe\tVoice hello, 5 sec\n\t2\tPicture\tHEYY!!\tRed lingerie, bathroom, bright\nSunday\t3\tEyecatcher\t🙈\t');
+  await expect(main(page).locator('.import-box [role="status"]').first()).toHaveText('3 messages found.');
+  await main(page).getByRole('button', { name: 'Import 3 messages' }).click();
+  await expect(main(page).locator('.mm-grid')).toContainText('Good morning babe');
+  await expect(main(page).locator('.mm-grid')).toContainText('HEYY!!');
+  await expect(main(page).locator('.kpis')).toContainText('3/21');
+  // Vorwoche kopieren in die übernächste Woche
+  const after = new Date(Date.parse(`${next}T12:00:00Z`) + 7 * 86_400_000).toISOString().slice(0, 10);
+  await visit(page, `/mass-plan?c=alpha&w=${after}`);
+  await main(page).getByRole('button', { name: 'Copy last week as a template' }).click();
+  await expect(main(page).locator('.mm-grid')).toContainText('Good morning babe');
+  await visit(page, `/mass-plan?w=${yesterday}`);
+  await expect(main(page).locator('tr[data-creator="alpha"] .pill')).toHaveText('Approved');
 });
