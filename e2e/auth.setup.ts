@@ -14,8 +14,7 @@ setup('sign in with test account', async ({ page }) => {
     setup.skip(true, 'E2E_EMAIL / E2E_PASSWORD not set: signed-in tests are skipped');
   }
   await page.goto('/login');
-  await page.getByRole('button', { name: 'Password', exact: true }).click();
-  await page.getByLabel('Email').fill(process.env.E2E_EMAIL!);
+  await page.getByLabel('Email or username').fill(process.env.E2E_EMAIL!);
   await page.getByLabel('Password', { exact: true }).fill(process.env.E2E_PASSWORD!);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await page.waitForURL(url => !url.pathname.startsWith('/login'), { timeout: 30_000 }).catch(async () => {

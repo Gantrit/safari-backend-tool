@@ -43,7 +43,12 @@ export async function syncCreators(db: Db) {
     active: true,
     updated_at: new Date().toISOString(),
   })), { onConflict: 'om_account_id' }), 'Creator speichern');
-  return accounts;
+  // Nicht mehr von OnlyMonsters geliefert → inaktiv (Daten bleiben). Ausgeblendete Creator (archived) werden nicht mehr abgeglichen.
+  await check(db.from('bt_creators').update({ active: false, updated_at: new Date().toISOString() })
+    .not('om_account_id', 'in', `(${accounts.map(a => a.id).join(',')})`).eq('active', true), 'Creator deaktivieren');
+  const { data: hidden } = await db.from('bt_creators').select('om_account_id').eq('archived', true);
+  const skip = new Set((hidden ?? []).map(r => Number(r.om_account_id)));
+  return accounts.filter(a => !skip.has(a.id));
 }
 
 export async function syncMembers(db: Db) {

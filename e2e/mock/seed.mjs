@@ -38,9 +38,9 @@ export function seed() {
   return {
     bt_team_members: [
       { email: 'admin@test.local', name: 'Test Admin', role: 'admin', active: true, pages: null, created_at: '2026-12-01T00:00:00Z' },
-      { email: 'chatter@test.local', name: 'Test Chatter', role: 'chatter', active: true, pages: null, created_at: '2026-12-02T00:00:00Z' },
+      { email: 'chatter@test.local', name: 'Test Chatter', username: 'chatter', role: 'chatter', active: true, pages: null, created_at: '2026-12-02T00:00:00Z' },
     ],
-    bt_creators: CREATORS.map(c => ({ ...c, active: true })),
+    bt_creators: CREATORS.map(c => ({ ...c, active: true, archived: false })),
     bt_om_members: [{ id: 1, name: 'Chatter One', custom_name: null }, { id: 2, name: 'Chatter Two', custom_name: 'C2' }],
     bt_subscriptions: subs,
     bt_welcome_status: welcome,
