@@ -292,3 +292,19 @@ td[data-col] .pill { margin-bottom: 4px; }
 .pill.src-om { background: rgba(52,201,122,.14); color: var(--green); }
 .note-search { display: flex; gap: 6px; align-items: center; }
 .note-search input[type=search] { background: var(--surface2); border: 1px solid var(--border, transparent); color: inherit; border-radius: 8px; padding: 6px 10px; min-width: 200px; }
+
+/* Login, Konto */
+.who-link { color: var(--muted); text-decoration: none; }
+.who-link:hover, .who-link[aria-current] { color: var(--text); }
+.pw-field { display: grid; gap: 4px; }
+.pw-field > .link-btn { justify-self: end; }
+.login-card > .link-btn { justify-self: start; }
+.account-facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 18px; margin: 0 0 10px; }
+.account-facts dt { color: var(--muted); }
+.account-facts dd { margin: 0; overflow-wrap: anywhere; }
+.pw-form { max-width: 420px; }
+.set-pw { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 4px; }
+.set-pw input { width: 180px; }
+.creator-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.creator-list li { display: flex; gap: 12px; align-items: center; justify-content: space-between; border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; }
+.creator-list li.archived { opacity: .6; }

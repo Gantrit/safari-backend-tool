@@ -2,11 +2,13 @@
 // ohne echte Zugangsdaten: `npm run e2e:mock` baut die App gegen diesen Server und klickt alles durch.
 // Daten sind erfunden (Testdaten), relativ zu „jetzt“. Keine RLS: Rechte prüft hier nur die App selbst.
 import http from 'node:http';
+import crypto from 'node:crypto';
 import { seed, USERS } from './seed.mjs';
 
 const PORT = Number(process.env.MOCK_PORT || 54329);
 const db = seed();
 const outbox = [];
+const INITIAL_USERS = USERS.map(u => ({ ...u }));
 
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
 const jwt = (user) => {
@@ -133,7 +135,39 @@ async function auth(req, res, path, params) {
   }
   if (path === '/auth/v1/user') {
     const u = userFromToken(req.headers.authorization);
-    return u ? send(res, 200, authUser(u)) : send(res, 401, { code: 'bad_jwt', msg: 'invalid JWT' });
+    if (!u) return send(res, 401, { code: 'bad_jwt', msg: 'invalid JWT' });
+    if (req.method === 'PUT') {
+      const b = await body(req);
+      if (b?.password) {
+        if (b.password === u.password) return send(res, 422, { code: 'same_password', msg: 'New password should be different from the old password.' });
+        u.password = b.password;
+      }
+    }
+    return send(res, 200, authUser(u));
+  }
+  if (path === '/auth/v1/recover') { const b = await body(req); outbox.push({ type: 'recovery', email: b?.email, redirect_to: params.get('redirect_to') }); return send(res, 200, {}); }
+  // Admin-API (Service Role): Konten auflisten, anlegen, Passwort setzen.
+  if (path === '/auth/v1/admin/users' && req.method === 'GET') {
+    const page = Number(params.get('page') || 1), per = Number(params.get('per_page') || 50);
+    return send(res, 200, { users: USERS.slice((page - 1) * per, page * per).map(authUser), aud: 'authenticated' }, { 'x-total-count': String(USERS.length) });
+  }
+  if (path === '/auth/v1/admin/users' && req.method === 'POST') {
+    const b = await body(req);
+    const email = String(b?.email || '').toLowerCase();
+    if (USERS.some(u => u.email === email)) return send(res, 422, { code: 'email_exists', msg: 'A user with this email address has already been registered' });
+    const u = { id: crypto.randomUUID(), email, password: b?.password ?? null };
+    USERS.push(u);
+    outbox.push({ type: 'created', email });
+    return send(res, 200, authUser(u));
+  }
+  const adminUser = path.match(/^\/auth\/v1\/admin\/users\/([^/]+)$/);
+  if (adminUser && req.method === 'PUT') {
+    const u = USERS.find(x => x.id === decodeURIComponent(adminUser[1]));
+    if (!u) return send(res, 404, { code: 'user_not_found', msg: 'User not found' });
+    const b = await body(req);
+    if (b?.password) u.password = b.password;
+    outbox.push({ type: 'password', email: u.email });
+    return send(res, 200, authUser(u));
   }
   if (path === '/auth/v1/logout') return send(res, 204);
   if (path === '/auth/v1/otp') { const b = await body(req); outbox.push({ type: 'otp', email: b?.email }); return send(res, 200, {}); }
@@ -155,7 +189,7 @@ http.createServer(async (req, res) => {
     const path = url.pathname;
     if (req.method === 'OPTIONS') return send(res, 204);
     if (path === '/__mock/outbox') return send(res, 200, outbox);
-    if (path === '/__mock/reset') { Object.assign(db, seed()); outbox.length = 0; return send(res, 200, { ok: true }); }
+    if (path === '/__mock/reset') { Object.assign(db, seed()); outbox.length = 0; USERS.splice(0, USERS.length, ...INITIAL_USERS.map(u => ({ ...u }))); return send(res, 200, { ok: true }); }
     if (path.startsWith('/rest/v1/')) return rest(req, res, decodeURIComponent(path.slice('/rest/v1/'.length)), url.searchParams);
     if (path.startsWith('/auth/v1/')) return auth(req, res, path, url.searchParams);
     // OnlyMonsters: Notizen eines Fans

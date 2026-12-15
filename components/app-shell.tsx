@@ -6,6 +6,7 @@ import { SideNav } from '@/components/side-nav';
 import { PendingProvider } from '@/components/nav-pending';
 import { DeniedNotice } from '@/components/denied-notice';
 import { Suspense } from 'react';
+import Link from 'next/link';
 
 export async function requireMemberOrRedirect() {
   const member = await getTeamMember();
@@ -35,7 +36,7 @@ export function AppShell({ who, t, pages, isAdmin, children }: { who: string; t:
     <aside className="sidebar">
       <SideNav t={t.nav} trackerUrl={SOCIAL_TRACKER_URL} pages={pages} isAdmin={isAdmin} />
       <form action="/api/auth/signout" method="post" className="who">
-        <span className="muted small">{who}</span>
+        <Link href="/account" className="small who-link" title={t.account.title}>{who} · {t.account.title}</Link>
         <button className="link-btn">{t.common.signOut}</button>
       </form>
     </aside>
