@@ -15,7 +15,7 @@ import { fmtNum } from '@/lib/i18n';
 export const dynamic = 'force-dynamic';
 
 type NoteRow = {
-  id: string; om_account_id: number; fan_id: string; source: 'om' | 'ai'; title: string | null; note: string; summary: string | null;
+  id: string; om_account_id: number; fan_id: string; source: 'om' | 'ai' | 'manual'; title: string | null; note: string; summary: string | null;
   fields: { label: string; value: string }[] | null; pinned: boolean; created_by: string | null; message_count: number | null;
   created_at: string; updated_at: string;
 };
@@ -27,7 +27,7 @@ export default async function Notes({ searchParams }: { searchParams: Promise<Re
   const now = requestTime();
   const range = resolveRange(params, now, APP_TZ, '30d');
   const fc = params.fc && Number.isFinite(Number(params.fc)) ? Number(params.fc) : null;
-  const src = params.src === 'ai' || params.src === 'om' ? params.src : 'all';
+  const src = params.src === 'ai' || params.src === 'om' || params.src === 'manual' ? params.src : 'all';
   const view = params.view === 'all' ? 'all' : 'latest';
   const q = (params.q ?? '').trim().slice(0, 80);
   const db = await createClient();
@@ -71,7 +71,7 @@ export default async function Notes({ searchParams }: { searchParams: Promise<Re
       <FilterLinks base="/notes" param="fc" current={params.fc ?? ''} params={baseParams}
         options={[{ value: '', label: t.common.allCreators }, ...creators.map(c => ({ value: String(c.om_account_id), label: creatorLabel(c) }))]} />
       <FilterLinks base="/notes" param="src" current={src === 'all' ? '' : src} params={baseParams}
-        options={[{ value: '', label: N.source.all }, { value: 'ai', label: N.source.ai }, { value: 'om', label: N.source.om }]} />
+        options={[{ value: '', label: N.source.all }, { value: 'manual', label: N.source.manual }, { value: 'ai', label: N.source.ai }, { value: 'om', label: N.source.om }]} />
       <FilterLinks base="/notes" param="view" current={view === 'latest' ? '' : view} params={baseParams}
         options={[{ value: '', label: N.view.latest }, { value: 'all', label: N.view.all }]} />
       <form action="/notes" method="get" className="note-search" role="search">
@@ -95,13 +95,13 @@ export default async function Notes({ searchParams }: { searchParams: Promise<Re
           <td><FanCell fanId={r.fan_id} fan={names.get(key(r))} creator={creatorOf.get(r.om_account_id)} lang={t.lang} />
             {aiOn && <div className="notes"><AiSummaryButton account={r.om_account_id} fan={r.fan_id} lang={t.lang} again /></div>}</td>
           <td>{creatorLabel(creatorOf.get(r.om_account_id))}</td>
-          <td><span className={`pill ${r.source === 'ai' ? 'src-ai' : 'src-om'}`}>{r.source === 'ai' ? N.source.ai : N.source.om}</span>
+          <td><span className={`pill src-${r.source}`}>{N.source[r.source]}</span>
             {r.pinned && <div><span className="pill small">{t.notes.pinned}</span></div>}</td>
           <td className="note-cell">{r.source === 'ai' && Array.isArray(r.fields)
             ? <><AiFields fields={r.fields} summary={r.summary ?? ''} />{r.message_count != null && <div className="muted small">{N.messages(r.message_count)}</div>}</>
             : <>{r.title && <strong>{r.title}: </strong>}<span className="pre">{r.note || '—'}</span></>}</td>
           <td><LocalTime lang={t.lang} iso={r.updated_at} withDate /></td>
-          <td className="muted small">{r.source === 'ai' ? (r.created_by ?? '—') : 'OnlyMonsters'}</td>
+          <td className="muted small">{r.source === 'om' ? 'OnlyMonsters' : (r.created_by ?? '—')}</td>
         </tr>)}</tbody>
       </table></div>
     </section>
