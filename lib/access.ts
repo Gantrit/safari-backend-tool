@@ -66,3 +66,31 @@ export function checkChange(actor: string, members: Member[], target: string, ch
   if (adminsLeft === 0) return 'last_admin';
   return null;
 }
+
+// ---------- Login ----------
+// Benutzername: 2–32 Zeichen, a–z, 0–9, Punkt, Unterstrich, Bindestrich; klein geschrieben (wie die Datenbank-Regel in Migration 009).
+const USERNAME = /^[a-z0-9._-]{2,32}$/;
+export function normalizeUsername(v: unknown): string | null {
+  if (typeof v !== 'string') return null;
+  const u = v.trim().toLowerCase().replace(/^@/, '');
+  return USERNAME.test(u) ? u : null;
+}
+
+/** Login-Feld: E-Mail oder Benutzername. */
+export function parseIdentifier(v: unknown): { email: string } | { username: string } | null {
+  if (typeof v !== 'string') return null;
+  if (v.includes('@') && !v.trim().startsWith('@')) { const email = normalizeEmail(v); return email ? { email } : null; }
+  const username = normalizeUsername(v);
+  return username ? { username } : null;
+}
+
+export const MIN_PASSWORD = 8;
+/** Passwortregel: mindestens 8 Zeichen, höchstens 72 (bcrypt-Grenze von Supabase), nicht nur Leerzeichen. */
+export function checkPassword(v: unknown): 'short' | 'long' | null {
+  if (typeof v !== 'string' || v.trim().length < MIN_PASSWORD) return 'short';
+  if (new TextEncoder().encode(v).length > 72) return 'long';
+  return null;
+}
+
+/** Nach einem Link aus der E-Mail: Passwort-Reset und Einladung führen zum Passwort-Setzen, alles andere zur Startseite. */
+export const afterLinkPath = (type: string | null) => (type === 'recovery' || type === 'invite' ? '/account?set=password' : '/');

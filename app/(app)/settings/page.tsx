@@ -1,7 +1,7 @@
 import { requireAdmin } from '@/components/app-shell';
 import { createClient } from '@/lib/supabase/server';
 import { getT } from '@/lib/i18n-server';
-import { InviteForm, MemberRow, type Row } from './team';
+import { CreatorToggle, InviteForm, MemberRow, type CreatorRow, type Row } from './team';
 import { HistoryButton, NotesTemplateForm, TargetsForm } from './targets';
 import { insightsDict } from '@/lib/i18n-insights';
 import { historyLoadedSince, loadNotesTemplateLines, loadTargets } from '@/lib/settings-data';
@@ -17,13 +17,17 @@ export default async function Settings() {
   const db = await createClient();
   const { data, error } = await db.from('bt_team_members').select('*').order('role').order('created_at');
   const rows: Row[] = (data ?? []).map(r => ({
-    email: r.email, name: r.name ?? null, role: r.role, active: r.active,
+    email: r.email, name: r.name ?? null, username: r.username ?? null, role: r.role, active: r.active,
     pages: Array.isArray(r.pages) ? r.pages : null,
     invitedAt: r.invited_at ?? null, invitedBy: r.invited_by ?? null,
   }));
   const active = rows.filter(r => r.active).length;
   const T = insightsDict(t.lang).targets;
-  const [targets, noteLines, historySince] = await Promise.all([loadTargets(db), loadNotesTemplateLines(db), historyLoadedSince(db)]);
+  const [targets, noteLines, historySince, creatorsRes] = await Promise.all([loadTargets(db), loadNotesTemplateLines(db), historyLoadedSince(db),
+    db.from('bt_creators').select('*').order('name')]);
+  const creators: CreatorRow[] = (creatorsRes.data ?? []).map(c => ({
+    om_account_id: c.om_account_id, label: c.name || c.username || String(c.om_account_id), username: c.username ?? null, archived: !!c.archived, active: c.active !== false,
+  })).sort((a, b) => Number(a.archived) - Number(b.archived) || a.label.localeCompare(b.label));
 
   return <>
     <div className="page-head">
@@ -47,6 +51,13 @@ export default async function Settings() {
         <thead><tr><th>{L.cols.person}</th><th>{L.cols.role}</th><th>{L.cols.pages}</th><th>{L.cols.status}</th><th>{L.cols.actions}</th></tr></thead>
         <tbody>{rows.map(r => <MemberRow key={r.email} row={r} self={r.email === me.email} lang={t.lang} />)}</tbody>
       </table></div>
+    </section>
+
+    <section className="card" id="creators">
+      <h2>{L.creators}</h2>
+      <p className="muted small">{L.creatorsIntro}</p>
+      {creatorsRes.error ? <p className="muted small">{L.results.failed} {creatorsRes.error.message}</p>
+        : <ul className="creator-list">{creators.map(c => <CreatorToggle key={c.om_account_id} creator={c} lang={t.lang} />)}</ul>}
     </section>
 
     <section className="card" id="targets">

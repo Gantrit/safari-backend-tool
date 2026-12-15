@@ -45,7 +45,11 @@ export async function selectAll<T>(
 export type Creator = { om_account_id: number; platform: string; platform_account_id: string; username: string | null; name: string | null };
 
 export async function loadCreators(db: SupabaseClient) {
-  const { data, error } = await db.from('bt_creators').select('om_account_id, platform, platform_account_id, username, name').eq('active', true).order('name');
+  // Ausgeblendete Creator (Settings → Creators, z. B. Alanna) fehlen überall; ihre Daten bleiben in der Datenbank.
+  // Fehlt die Spalte archived noch (Migration 009), gilt die alte Abfrage.
+  const base = () => db.from('bt_creators').select('om_account_id, platform, platform_account_id, username, name').eq('active', true);
+  let { data, error } = await base().eq('archived', false).order('name');
+  if (error && /archived/.test(error.message)) ({ data, error } = await base().order('name'));
   if (error) throw new Error(error.message);
   return (data ?? []) as Creator[];
 }

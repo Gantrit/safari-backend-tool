@@ -16,13 +16,13 @@ async function isAdmin(page: Page) {
   return (await nav(page).getByRole('link', { name: 'Settings' }).count()) > 0;
 }
 
-async function signIn(browser: Browser, email: string) {
+async function signIn(browser: Browser, email: string, password = 'mock-password') {
   const context = await browser.newContext({ storageState: { cookies: [], origins: [] }, locale: 'en-GB', timezoneId: 'Europe/Berlin' });
   const page = await context.newPage();
   await page.goto('/login');
   await page.getByRole('button', { name: 'Password', exact: true }).click();
-  await page.getByLabel('Email').fill(email);
-  await page.getByLabel('Password', { exact: true }).fill('mock-password');
+  await page.getByLabel('Email or username').fill(email);
+  await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await page.waitForURL(url => !url.pathname.startsWith('/login'));
   return { page, close: () => context.close() };
@@ -74,7 +74,7 @@ test('invite: validation, new person, existing login, duplicate', async ({ page,
   await expect(status).toHaveText('Tick at least one page.');
 
   // Neue Person mit Traffic.
-  await form.getByLabel('Name').fill('New Chatter');
+  await form.getByLabel('Name', { exact: true }).fill('New Chatter');
   await form.getByLabel('New Subs').check();
   await form.getByLabel('Traffic').check();
   await form.getByRole('button', { name: 'Send invite' }).click();
@@ -126,7 +126,7 @@ test('rights: chatter sees only allowed pages, Traffic can be unlocked, access r
   const r = row(page, 'chatter@test.local');
   await r.getByLabel('Traffic').check();
   await r.getByLabel('Chatters').uncheck();
-  await r.getByRole('button', { name: 'Save' }).click();
+  await r.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(r.getByRole('status')).toHaveText('Saved');
   await page.reload();
   await expect(row(page, 'chatter@test.local').getByLabel('Traffic')).toBeChecked();
@@ -142,12 +142,12 @@ test('rights: chatter sees only allowed pages, Traffic can be unlocked, access r
 
   // Rolle Admin → sieht Settings; zurück auf Chatter.
   await r.getByRole('radio', { name: 'Admin' }).click();
-  await r.getByRole('button', { name: 'Save' }).click();
+  await r.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(r.getByRole('status')).toHaveText('Saved');
   await cp.goto('/settings');
   await expect(cp).toHaveURL(/\/settings$/);
   await row(page, 'chatter@test.local').getByRole('radio', { name: 'Chatter' }).click();
-  await row(page, 'chatter@test.local').getByRole('button', { name: 'Save' }).click();
+  await row(page, 'chatter@test.local').getByRole('button', { name: 'Save', exact: true }).click();
   await expect(row(page, 'chatter@test.local').getByRole('status')).toHaveText('Saved');
 
   // Zugang entziehen wirkt sofort, wieder geben ebenso.
@@ -166,8 +166,8 @@ test('rename, resend invite and remove a member', async ({ page }) => {
   test.skip(!mock, 'changes the team: mock only (E2E_MOCK=1)');
   await visit(page, '/settings');
   const r = row(page, 'new.chatter@test.local');
-  await r.getByLabel('Name new.chatter@test.local').fill('JC');
-  await r.getByRole('button', { name: 'Save' }).click();
+  await r.getByLabel('Name new.chatter@test.local', { exact: true }).fill('JC');
+  await r.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(r.getByRole('status')).toHaveText('Saved');
   await r.getByRole('button', { name: 'Send login link' }).click();
   await expect(r.getByRole('status')).toHaveText('Login link sent to new.chatter@test.local.');
@@ -208,4 +208,120 @@ test('targets: save, validate, reset; notes template', async ({ page }) => {
   // Notes-Abschnitt ist vorerst aus den Alerts raus (kommt später unter Work): Vorlage bleibt nach Neuladen gespeichert.
   await page.reload();
   await expect(main(page).getByRole('form', { name: 'Notes template' }).getByLabel('Notes template')).toHaveValue(/Pet \/ Haustier/);
+});
+
+test('create account with username and start password, sign in by username, change password, sign out', async ({ page, browser, request }) => {
+  test.skip(!mock, 'creates logins: mock only (E2E_MOCK=1)');
+  await visit(page, '/settings');
+  const form = main(page).getByRole('form', { name: 'Invite someone' });
+  const status = form.getByRole('status');
+  await form.getByLabel('Email').fill('sky@test.local');
+  await form.getByLabel('Name', { exact: true }).fill('Sky');
+  await form.getByLabel('Username').fill('Bad Name');
+  await form.getByLabel('Start password (optional)').fill('start-pass-1');
+  await form.getByRole('button', { name: 'Create account' }).click();
+  await expect(status).toContainText('Username: 2–32 characters');
+  await form.getByLabel('Username').fill('chatter');
+  await form.getByRole('button', { name: 'Create account' }).click();
+  await expect(status).toHaveText('This username is already taken.');
+  await form.getByLabel('Username').fill('Sky');
+  await form.getByLabel('Start password (optional)').fill('short');
+  await form.getByRole('button', { name: 'Create account' }).click();
+  await expect(status).toHaveText('The password needs at least 8 characters.');
+  await form.getByLabel('Start password (optional)').fill('start-pass-1');
+  await form.getByRole('button', { name: 'Create account' }).click();
+  await expect(status).toContainText('Account for sky@test.local is ready');
+  const outbox = await (await request.get(`${MOCK_URL}/__mock/outbox`)).json();
+  expect(outbox.at(-1)).toMatchObject({ type: 'created', email: 'sky@test.local' });
+  await expect(row(page, 'sky@test.local').getByLabel('Username sky@test.local')).toHaveValue('sky');
+
+  // Login mit Benutzername (Groß/Klein egal), Konto-Seite, Passwort ändern.
+  const sky = await signIn(browser, 'SKY', 'start-pass-1');
+  const sp = sky.page;
+  await settled(sp);
+  await sp.getByRole('link', { name: /My account/ }).click();
+  await expect(sp).toHaveURL(/\/account$/);
+  await expect(main(sp)).toContainText('sky@test.local');
+  await expect(main(sp).locator('.account-facts')).toContainText('sky');
+  const pw = main(sp).getByRole('form', { name: 'Change password' });
+  await pw.getByLabel('New password', { exact: true }).fill('new-pass-22');
+  await pw.getByLabel('Repeat new password').fill('new-pass-23');
+  await pw.getByRole('button', { name: 'Save password' }).click();
+  await expect(pw.getByRole('status')).toHaveText('The two passwords are not the same.');
+  await pw.getByLabel('Repeat new password').fill('new-pass-22');
+  await pw.getByRole('button', { name: 'Save password' }).click();
+  await expect(pw.getByRole('status')).toHaveText('Password saved.');
+  // Abmelden auf der Konto-Seite, altes Passwort gilt nicht mehr, neues schon.
+  await main(sp).getByRole('button', { name: 'Sign out' }).click();
+  await expect(sp).toHaveURL(/\/login$/);
+  await sp.getByLabel('Email or username').fill('sky');
+  await sp.getByLabel('Password', { exact: true }).fill('start-pass-1');
+  await sp.getByRole('button', { name: 'Sign in' }).click();
+  await expect(sp.getByRole('status')).toHaveText('Wrong username, email or password.');
+  await sp.getByLabel('Password', { exact: true }).fill('new-pass-22');
+  await sp.getByRole('button', { name: 'Sign in' }).click();
+  await sp.waitForURL(url => !url.pathname.startsWith('/login'));
+  await sky.close();
+});
+
+test('admin sets a password; forgot password emails only team members; reset link leads to set password', async ({ page, browser, request }) => {
+  test.skip(!mock, 'changes passwords: mock only (E2E_MOCK=1)');
+  await visit(page, '/settings');
+  const r = row(page, 'sky@test.local');
+  await r.getByRole('button', { name: 'Set password' }).click();
+  await r.getByLabel('New password sky@test.local').fill('admin-set-9');
+  await r.getByRole('button', { name: 'Save password' }).click();
+  await expect(r.getByRole('status')).toContainText('New password saved for sky@test.local');
+  const sky = await signIn(browser, 'sky', 'admin-set-9');
+  await sky.close();
+
+  // Passwort vergessen: Team-Mitglied per Benutzername → Reset-Mail; Fremde/Unbekannte → gleiche Antwort, keine Mail.
+  const ctx = await browser.newContext({ storageState: { cookies: [], origins: [] }, locale: 'en-GB', timezoneId: 'Europe/Berlin' });
+  const lp = await ctx.newPage();
+  await lp.goto('/login');
+  await lp.getByRole('button', { name: 'Forgot password?' }).click();
+  await expect(lp.getByRole('heading', { name: 'Reset password' })).toBeVisible();
+  const before = (await (await request.get(`${MOCK_URL}/__mock/outbox`)).json()).length;
+  await lp.getByLabel('Email or username').fill('stranger@test.local');
+  await lp.getByRole('button', { name: 'Send reset link' }).click();
+  await expect(lp.getByRole('status')).toContainText('If this login belongs to the team');
+  expect((await (await request.get(`${MOCK_URL}/__mock/outbox`)).json()).length).toBe(before);
+  await lp.getByLabel('Email or username').fill('Sky');
+  await lp.getByRole('button', { name: 'Send reset link' }).click();
+  await expect(lp.getByRole('status')).toContainText('If this login belongs to the team');
+  const out = await (await request.get(`${MOCK_URL}/__mock/outbox`)).json();
+  expect(out.at(-1)).toMatchObject({ type: 'recovery', email: 'sky@test.local' });
+  expect(out.at(-1).redirect_to).toMatch(/\/auth\/callback$/);
+
+  // Link aus der Mail: Supabase leitet mit #access_token…&type=recovery auf /auth/callback → /auth/session → Passwort setzen.
+  const users = await (await request.get(`${MOCK_URL}/auth/v1/admin/users?page=1&per_page=200`)).json();
+  const id = users.users.find((u: { email: string }) => u.email === 'sky@test.local').id;
+  const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url');
+  const now = Math.floor(Date.now() / 1000);
+  const token = `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ sub: id, email: 'sky@test.local', role: 'authenticated', aud: 'authenticated', iat: now, exp: now + 3600 })}.mock`;
+  await lp.goto(`/auth/callback#access_token=${token}&refresh_token=r-${id}&expires_in=3600&token_type=bearer&type=recovery`);
+  await expect(lp).toHaveURL(/\/account\?set=password$/);
+  await expect(main(lp).getByRole('alert')).toContainText('Set your password now');
+  const form = main(lp).getByRole('form', { name: 'Set your password' });
+  await form.getByLabel('New password', { exact: true }).fill('from-reset-5');
+  await form.getByLabel('Repeat new password').fill('from-reset-5');
+  await form.getByRole('button', { name: 'Save password' }).click();
+  await expect(form.getByRole('status')).toHaveText('Password saved.');
+  await form.getByRole('link', { name: 'Continue to the dashboard' }).click();
+  await expect(lp).not.toHaveURL(/\/login|\/account/);
+  await ctx.close();
+});
+
+test('hide a creator: gone from filters, data kept, show again', async ({ page }) => {
+  test.skip(!mock, 'changes creators: mock only (E2E_MOCK=1)');
+  await visit(page, '/settings#creators');
+  const item = main(page).locator('#creators li', { hasText: 'Bravo' });
+  await item.getByRole('button', { name: 'Hide' }).click();
+  await expect(item).toContainText('hidden');
+  await visit(page, '/subs');
+  await expect(main(page).getByRole('link', { name: 'Bravo', exact: true })).toHaveCount(0);
+  await expect(main(page).getByRole('link', { name: 'Alpha', exact: true }).first()).toBeVisible();
+  await visit(page, '/settings#creators');
+  await main(page).locator('#creators li', { hasText: 'Bravo' }).getByRole('button', { name: 'Show again' }).click();
+  await expect(main(page).locator('#creators li', { hasText: 'Bravo' })).toContainText('shown');
 });

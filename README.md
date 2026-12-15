@@ -5,7 +5,15 @@ aus der OnlyMonsters-API; OnlyFans wird nie direkt angesprochen.
 
 ## MVP-Umfang
 
-- Login per E-Mail-Link oder Passwort (Supabase Auth), Zugang nur für Einträge in `bt_team_members` (Rollen `admin`, `chatter`)
+- Login mit **E-Mail oder Benutzername + Passwort** (Supabase Auth, `POST /api/auth/login` löst den Benutzernamen serverseitig auf; Migration 009
+  `bt_team_members.username`), alternativ E-Mail-Link. Zugang nur für aktive Einträge in `bt_team_members` (Rollen `admin`, `chatter`).
+  **Passwort vergessen** (`/api/auth/forgot`, nur für aktive Team-Mitglieder, Antwort immer gleich) schickt einen Reset-Link im Implicit Flow
+  (funktioniert auch auf einem anderen Gerät): `/auth/callback` → `/auth/session` setzt die Sitzung → `/account?set=password`.
+  **Mein Konto** (`/account`, Link unten in der Seitenleiste): Login-Daten, Passwort ändern, Abmelden (nur dieses Gerät, `scope: local`).
+  Admin kann unter Settings Konten **direkt mit Start-Passwort anlegen** (keine E-Mail nötig) und für jedes Mitglied **„Set password“** nutzen.
+  Auth-Konten werden mit dem Social Tracker geteilt: ein neues Passwort gilt dort auch; Konten werden nie gelöscht.
+  Settings → **Creators**: Creator ausblenden (`bt_creators.archived`, z. B. Alanna seit 15.12.2026); Daten bleiben, Sync überspringt sie.
+  Creator, die OnlyMonsters nicht mehr liefert, setzt der Sync auf `active = false`.
 - **Settings** (nur Admin): Leute per E-Mail einladen, Rolle setzen, Seiten pro Person freischalten (Chatter-Standard: Overview, New Subs,
   Welcome, Chatters; Traffic per Häkchen), Zugang entziehen/wiedergeben, entfernen. Regeln in `lib/access.ts`: niemand sperrt sich selbst,
   mindestens ein aktiver Admin bleibt. Einladung = Supabase-Invite (Link landet über `/auth/callback` auf `/login`, das die Sitzung aus dem
@@ -90,7 +98,7 @@ die Follow-ups nach der Welcome-Message, Mass Messages (45 Tage), aktive Fans, d
 Supabase läuft im Projekt des Social Trackers mit (Free-Plan erlaubt nur 2 aktive Projekte;
 das To-Do-Projekt ist pausiert). Alle Tabellen und Funktionen tragen das Präfix `bt_`.
 
-1. **Supabase (Social-Tracker-Projekt)** → SQL Editor → die Dateien in `supabase/migrations/` der Reihe nach ausführen (001, 002, …). 001–006 sind eingespielt (005 = Insights/Alarme am 05.12.2026, 006 = Fan-Aktivität in `bt_fan_summary` am 06.12.2026).
+1. **Supabase (Social-Tracker-Projekt)** → SQL Editor → die Dateien in `supabase/migrations/` der Reihe nach ausführen (001, 002, …). 001–009 sind eingespielt (009 = Benutzername/Creator ausblenden, 15.12.2026); 001–006 waren (005 = Insights/Alarme am 05.12.2026, 006 = Fan-Aktivität in `bt_fan_summary` am 06.12.2026).
    (bereits eingespielt am 03.12.2026).
 2. Team eintragen (Admins aus dem Tracker sind schon drin):
    ```sql
