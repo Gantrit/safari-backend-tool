@@ -61,6 +61,10 @@ test('follow-ups after the welcome message and chat state for alerts', async () 
   assert.equal(c.fanWroteLast, true);
   assert.equal(c.lastPpvSentAt, '2026-12-03T21:10:00Z');
   assert.equal(c.lastPpvPrice, 25);
+  // Zuständiger Chatter = letzte Chatter-Nachricht (Top Spenders, Alerts → Notes).
+  assert.equal(c.lastChatterId, 7);
+  assert.equal(c.lastChatterAt, '2026-12-03T21:10:00Z');
+  assert.equal(computeChatState([fan('2026-12-03T21:15:00Z')]).lastChatterId, null);
   assert.equal(computeChatState(msgs.slice(0, 2)).fanWroteLast, false);
   assert.equal(computeWelcomeStatus(sub, []).followups, null);
 });

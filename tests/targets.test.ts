@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_TARGETS, checkNotes, mergeTargets, parseNotesTemplate, parseTargetForm } from '../lib/targets.ts';
+import { DEFAULT_TARGETS, checkNotes, mergeTargets, noteToText, notesTier, parseNotesTemplate, parseTargetForm, requiredFields, templateLines } from '../lib/targets.ts';
 
 test('defaults use the targets Tan named', () => {
   assert.equal(DEFAULT_TARGETS.welcome_reply_rate_min, 30);
@@ -31,16 +31,44 @@ test('form parsing accepts comma decimals and reports invalid fields', () => {
 test('notes check finds filled fields by label lines, synonyms and titles', () => {
   const fields = parseNotesTemplate(undefined);
   const r = checkNotes([
-    { title: null, note: 'Name: Thomas\nAlter: 34\nHerkunft - Texas\nJob:' },
+    { title: null, note: 'Name: Thomas\nAlter: 34\nHerkunft - Texas\nJob:\nRelationship: married' },
     { title: 'Likes', note: 'feet, gym pics' },
   ], fields);
-  assert.deepEqual(r.filled, ['Name', 'Age', 'From', 'Likes']);
-  assert.deepEqual(r.missing, ['Job', 'Relationship']);
+  assert.deepEqual(r.filled, ['Name', 'Age', 'Location', 'Likes', 'Relationship']);
+  assert.deepEqual(r.missing, ['Preferences', 'Job']);
   assert.equal(r.complete, false);
   assert.equal(checkNotes([], fields).missing.length, fields.length);
 });
 
-test('notes template parses lines with synonyms', () => {
-  const f = parseNotesTemplate('Name\n\nPet / Haustier');
-  assert.deepEqual(f, [{ name: 'Name', synonyms: ['Name'] }, { name: 'Pet', synonyms: ['Pet', 'Haustier'] }]);
+test('empty field does not take the next line as its value', () => {
+  const fields = parseNotesTemplate('Job\nName');
+  assert.deepEqual(checkNotes([{ title: null, note: 'Job:\nName: Mike' }], fields).missing, ['Job']);
+  assert.deepEqual(checkNotes([{ title: null, note: 'Job: —\nName: Mike' }], fields).missing, ['Job']);
+});
+
+test('OnlyMonsters HTML notes are read line by line', () => {
+  const fields = parseNotesTemplate('Name\nAge / Alter\nLocation / Wohnort');
+  const html = '<p>Name: Mike</p><ul><li><p>Alter: 41</p></li></ul><p>Wohnort:</p>';
+  const r = checkNotes([{ title: 'Basics', note: html }], fields);
+  assert.deepEqual(r.filled, ['Name', 'Age']);
+  assert.deepEqual(r.missing, ['Location']);
+  assert.equal(noteToText('<p>a &amp; b</p><p>c</p>'), 'a & b\nc');
+});
+
+test('notes template parses lines with synonyms and big-spender marks', () => {
+  const f = parseNotesTemplate('Name\n\nPet / Haustier\n+ Job / Beruf');
+  assert.deepEqual(f, [{ name: 'Name', synonyms: ['Name'] }, { name: 'Pet', synonyms: ['Pet', 'Haustier'] }, { name: 'Job', synonyms: ['Job', 'Beruf'], big: true }]);
+  assert.deepEqual(templateLines(f), ['Name', 'Pet / Haustier', '+ Job / Beruf']);
+});
+
+test('required note fields depend on total spent ($20 base, $100 all)', () => {
+  const f = parseNotesTemplate('Name\n+ Job');
+  const t = { notes_min_spend: 20, notes_big_spend: 100 };
+  assert.equal(notesTier(10, t), 'none');
+  assert.equal(notesTier(20, t), 'base');
+  assert.equal(notesTier(150, t), 'big');
+  assert.deepEqual(requiredFields(f, 'none'), []);
+  assert.deepEqual(requiredFields(f, 'base'), ['Name']);
+  assert.deepEqual(requiredFields(f, 'big'), ['Name', 'Job']);
+  assert.equal(notesTier(0, { notes_min_spend: 0, notes_big_spend: 100 }), 'none');
 });

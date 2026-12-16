@@ -344,10 +344,10 @@ export function buildFindings(d: InsightInput, t: Targets): Finding[] {
 }
 
 // ---------- Alerts als To-do-Liste ----------
-export type TodoType = 'reply' | 'welcome' | 'followup' | 'whales';
-export const TODO_TYPES: TodoType[] = ['reply', 'welcome', 'followup', 'whales'];
+export type TodoType = 'reply' | 'welcome' | 'followup' | 'whales' | 'notes';
+export const TODO_TYPES: TodoType[] = ['reply', 'welcome', 'followup', 'whales', 'notes'];
 export const todoTypeOf = (k: Alert['kind']): TodoType | null =>
-  k === 'fan_waiting' || k === 'ppv_waiting' ? 'reply' : k === 'welcome_missing' ? 'welcome' : k === 'seen_no_followup' ? 'followup' : k === 'whale_no_ppv' ? 'whales' : null;
+  k === 'fan_waiting' || k === 'ppv_waiting' ? 'reply' : k === 'welcome_missing' ? 'welcome' : k === 'seen_no_followup' ? 'followup' : k === 'whale_no_ppv' ? 'whales' : k === 'notes_missing' ? 'notes' : null;
 const KIND_RANK: Record<Alert['kind'], number> = { ppv_waiting: 0, fan_waiting: 1, welcome_missing: 2, seen_no_followup: 3, whale_no_ppv: 4, notes_missing: 5 };
 
 /**
@@ -355,7 +355,8 @@ const KIND_RANK: Record<Alert['kind'], number> = { ppv_waiting: 0, fan_waiting: 
  * (wartet nach PPV, wartet, Welcome fehlt, Follow-up, Big Spender), dann höhere Ausgaben, dann länger wartend.
  */
 export function sortTodos<T extends Pick<Alert, 'kind' | 'level' | 'minutes'>>(list: T[], spentOf: (a: T) => number) {
-  const urgent = (a: T) => (a.level === 'bad' && a.kind !== 'whale_no_ppv' ? 0 : 1);
+  // Big Spender und Notizen sind nie „rot dringend“: sie warten nicht auf eine Antwort.
+  const urgent = (a: T) => (a.level === 'bad' && a.kind !== 'whale_no_ppv' && a.kind !== 'notes_missing' ? 0 : 1);
   return [...list].sort((a, b) => urgent(a) - urgent(b) || KIND_RANK[a.kind] - KIND_RANK[b.kind]
     || spentOf(b) - spentOf(a) || b.minutes - a.minutes);
 }

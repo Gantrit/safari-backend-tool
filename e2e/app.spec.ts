@@ -7,6 +7,7 @@ test.skip(!hasLogin, 'E2E_EMAIL / E2E_PASSWORD not set');
 const PAGES = [
   { path: '/insights', nav: 'Insights', refresh: true },
   { path: '/alerts', nav: 'Alerts', refresh: true },
+  { path: '/spenders', nav: 'Top Spenders', refresh: true },
   { path: '/fans', nav: 'Fan Priority', refresh: true },
   { path: '/notes', nav: 'Notes', refresh: true },
   { path: '/creators', nav: 'Creators', refresh: true },
@@ -302,6 +303,34 @@ test('Insights: findings with plain-English action and working links', async ({ 
   await expect(page).not.toHaveURL(/\/insights/);
 });
 
+test('Top Spenders: who spent most per creator and whether the notes are complete', async ({ page }) => {
+  await visit(page, '/spenders');
+  await expect(main(page).getByRole('heading', { name: 'Top Spenders', level: 1 })).toBeVisible();
+  await expect(main(page).locator('#per-creator')).toBeVisible();
+  await expect(main(page).locator('[data-kpi="notes-complete"]')).toBeVisible();
+  const chips = main(page).locator('.filters .segmented').nth(1).locator('a');
+  await expect(chips.filter({ hasText: /^Notes to do/ })).toHaveCount(1);
+  if (process.env.E2E_MOCK === '1') {
+    // Testdaten: 6001 hat heute $150 ausgegeben, nur Name und Alter in den Notizen; letzter Chatter C2. 6002 ($40) vollständig.
+    const big = main(page).locator('#spenders tbody tr', { hasText: 'Big Tipper' });
+    await expect(big).toHaveAttribute('data-status', 'missing');
+    await expect(big).toContainText('Missing: Location, Likes, Preferences, Job, Relationship');
+    await expect(big).toContainText('C2');
+    await expect(main(page).locator('#per-creator tr[data-creator="101"]')).toContainText('Big Tipper');
+    await expect(main(page).locator('#per-creator tr[data-creator="101"] [data-notes]')).toHaveText('Incomplete');
+    await expect(main(page).locator('#spenders tbody tr', { hasText: '@notesdone' })).toHaveAttribute('data-status', 'ok');
+    // Größter Spender steht oben.
+    await expect(main(page).locator('#spenders tbody tr').first()).toContainText('Big Tipper');
+    await clickAndWait(page, chips.filter({ hasText: /^Notes to do/ }), 'spenders → notes to do');
+    await expect(page).toHaveURL(/notes=missing/);
+    await expect(main(page).locator('#spenders tbody tr[data-status="ok"]')).toHaveCount(0);
+    await expect(main(page).locator('#spenders tbody tr', { hasText: 'Big Tipper' })).toHaveCount(1);
+    // Notizen aufklappen (OnlyMonsters-Notizen des Fans).
+    await main(page).locator('#spenders tbody tr', { hasText: 'Big Tipper' }).getByRole('button', { name: 'Notes', exact: true }).click();
+    await expect(main(page).locator('#spenders .notes').first()).toContainText('Feet, gym pics');
+  }
+});
+
 test('Alerts: one to-do list with a next step per fan, type filters, no notes section', async ({ page }) => {
   await visit(page, '/alerts?range=7d');
   await expect(main(page).locator('section#todo')).toBeVisible();
@@ -309,7 +338,7 @@ test('Alerts: one to-do list with a next step per fan, type filters, no notes se
   await expect(main(page).locator('section#notes')).toHaveCount(0);
   await expect(main(page).getByText('Notes incomplete')).toHaveCount(0);
   const chips = main(page).locator('#todo .segmented a');
-  for (const label of ['All', 'Reply', 'Welcome', 'Follow-up', 'Big spenders']) await expect(chips.filter({ hasText: new RegExp(`^${label}`) })).toHaveCount(1);
+  for (const label of ['All', 'Reply', 'Welcome', 'Follow-up', 'Big spenders', 'Notes']) await expect(chips.filter({ hasText: new RegExp(`^${label}`) })).toHaveCount(1);
   if (process.env.E2E_MOCK === '1') {
     // Testdaten: Fan 5002 wartet 12 Min. (rot), 5003 nach einem PPV 7 Min.; 5030 wurde beantwortet.
     await expect(main(page).locator('#todo tr[data-alert="fan_waiting"]')).toHaveCount(1);
@@ -320,6 +349,14 @@ test('Alerts: one to-do list with a next step per fan, type filters, no notes se
     await expect(page).toHaveURL(/type=whales/);
     await expect(main(page).locator('#todo tbody tr')).toHaveCount(1);
     await expect(main(page).locator('#todo tbody tr[data-type="whales"] .pill')).toHaveText('Send a PPV offer');
+    // Notizen: 6001 hat $150 ausgegeben, Pflichtfelder fehlen; zuständig ist der letzte Chatter.
+    await clickAndWait(page, chips.filter({ hasText: /^Notes/ }), 'alerts → notes');
+    await expect(page).toHaveURL(/type=notes/);
+    const n = main(page).locator('#todo tbody tr', { hasText: 'Big Tipper' });
+    await expect(n.locator('.pill')).toHaveText('Fill in notes');
+    await expect(n).toContainText('Location');
+    await expect(n).toContainText('last chatter C2');
+    await expect(main(page).locator('#todo tbody tr', { hasText: '@notesdone' })).toHaveCount(0);
     await clickAndWait(page, chips.filter({ hasText: /^Reply/ }), 'alerts → reply');
     await expect(main(page).locator('#todo tbody tr:not([data-type="reply"])')).toHaveCount(0);
     await expect(main(page).locator('#todo tbody tr').first()).toHaveAttribute('data-alert', 'fan_waiting');

@@ -10,7 +10,7 @@ export type TargetKey =
   | 'response_time_max_sec' | 'ppv_sent_per_shift_min' | 'ppv_buy_rate_min'
   | 'fan_wait_alert_min' | 'ppv_followup_min'
   | 'whale_min_spend' | 'big_spender_min' | 'low_spender_max' | 'whale_no_ppv_days'
-  | 'notes_complete_min';
+  | 'notes_complete_min' | 'notes_min_spend' | 'notes_big_spend';
 
 export type TargetUnit = 'pct' | 'count' | 'min' | 'sec' | 'usd' | 'days';
 export type TargetDef = { key: TargetKey; group: 'welcome' | 'messages' | 'newsubs' | 'chatter' | 'alerts' | 'fans' | 'notes'; unit: TargetUnit; def: number; min: number; max: number; fromTan: boolean };
@@ -34,6 +34,9 @@ export const TARGET_DEFS: TargetDef[] = [
   { key: 'low_spender_max', group: 'fans', unit: 'usd', def: 10, min: 0, max: 100000, fromTan: false },
   { key: 'whale_no_ppv_days', group: 'fans', unit: 'days', def: 30, min: 1, max: 365, fromTan: false },
   { key: 'notes_complete_min', group: 'notes', unit: 'pct', def: 100, min: 0, max: 100, fromTan: true },
+  // Tan 16.12.: ab $20 müssen Notizen da sein (Name, Wohnort, Alter, Likes, Vorlieben), ab $100 mehr.
+  { key: 'notes_min_spend', group: 'notes', unit: 'usd', def: 20, min: 0, max: 100000, fromTan: true },
+  { key: 'notes_big_spend', group: 'notes', unit: 'usd', def: 100, min: 0, max: 100000, fromTan: true },
 ];
 
 export type Targets = Record<TargetKey, number>;
@@ -66,25 +69,58 @@ export function parseTargetForm(input: Record<string, unknown>): { targets: Targ
 
 // ---------- Notes-Vorlage ----------
 // Eine Zeile pro Feld, Synonyme mit „/“ getrennt; die erste Bezeichnung ist der Feldname.
+// „+“ am Zeilenanfang: Pflichtfeld erst für große Spender (ab notes_big_spend), sonst ab notes_min_spend.
 export const DEFAULT_NOTES_TEMPLATE = [
   'Name',
   'Age / Alter',
-  'From / Location / Herkunft / Country',
-  'Job / Work / Beruf',
-  'Relationship / Status / Beziehung',
-  'Likes / Preferences / Vorlieben / Kinks',
+  'Location / From / Wohnort / Herkunft / Country / Lives',
+  'Likes / Interests / Hobbies / Mag',
+  'Preferences / Vorlieben / Bevorzugt / Kinks / Turn ons',
+  '+ Job / Work / Beruf',
+  '+ Relationship / Status / Beziehung',
 ];
 
-export type NotesField = { name: string; synonyms: string[] };
+export type NotesField = { name: string; synonyms: string[]; big?: boolean };
 
 export function parseNotesTemplate(lines: unknown): NotesField[] {
   const list = Array.isArray(lines) ? lines : typeof lines === 'string' ? lines.split('\n') : DEFAULT_NOTES_TEMPLATE;
   const fields = list
-    .map(l => String(l).split('/').map(s => s.trim()).filter(Boolean))
-    .filter(s => s.length > 0)
+    .map(l => {
+      const raw = String(l).trim();
+      const big = raw.startsWith('+');
+      return { big, parts: raw.replace(/^\+\s*/, '').split('/').map(s => s.trim()).filter(Boolean) };
+    })
+    .filter(x => x.parts.length > 0)
     .slice(0, 30)
-    .map(s => ({ name: s[0].slice(0, 40), synonyms: s.map(x => x.slice(0, 40)) }));
+    .map(({ big, parts }) => ({ name: parts[0].slice(0, 40), synonyms: parts.map(x => x.slice(0, 40)), ...(big ? { big: true } : {}) }));
   return fields.length ? fields : parseNotesTemplate(DEFAULT_NOTES_TEMPLATE);
+}
+
+/** Vorlage zurück in Textzeilen (Settings-Textfeld, Speichern). */
+export const templateLines = (fields: NotesField[]) => fields.map(f => `${f.big ? '+ ' : ''}${f.synonyms.join(' / ')}`);
+
+export type NotesTier = 'none' | 'base' | 'big';
+
+/** Welche Felder für einen Fan Pflicht sind: unter notes_min_spend keine, ab notes_big_spend alle, dazwischen die ohne „+“. */
+export function notesTier(spent: number, t: Pick<Targets, 'notes_min_spend' | 'notes_big_spend'>): NotesTier {
+  if (spent >= t.notes_big_spend) return 'big';
+  if (spent >= t.notes_min_spend && spent > 0) return 'base';
+  return 'none';
+}
+export const requiredFields = (fields: NotesField[], tier: NotesTier) =>
+  tier === 'none' ? [] : fields.filter(f => tier === 'big' || !f.big).map(f => f.name);
+
+/** OnlyMonsters liefert Notizen als HTML (<p>, <li>): in Zeilen umwandeln, damit „Feld: Wert“ erkannt wird. */
+export function noteToText(html: string | null | undefined) {
+  return (html ?? '')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<li[^>]*>/gi, '\n• ')
+    .replace(/<\/(p|div|li|h[1-6]|ul|ol|tr)>/gi, '\n')
+    .replace(/<[^>]*>/g, '')
+    .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'")
+    .replace(/[ \t]+/g, ' ')
+    .replace(/\n\s*\n+/g, '\n')
+    .trim();
 }
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -100,9 +136,14 @@ export function checkNotes(notes: { title?: string | null; note?: string | null 
   for (const f of fields) {
     const alt = f.synonyms.map(escapeRe).join('|');
     // Wert „—“ oder „-“ zählt als leer (so schreibt die KI-Zusammenfassung fehlende Felder).
-    const line = new RegExp(`(^|\\n)\\s*[-*•]?\\s*(${alt})\\s*[:=\\-–]\\s*(?![—–-]\\s*(\\n|$))\\S`, 'i');
+    // Nur Leerzeichen nach dem Trenner: „Job:“ ohne Wert darf nicht die nächste Zeile als Wert nehmen.
+    const line = new RegExp(`(^|\\n)[ \\t]*[-*•]?[ \\t]*(${alt})[ \\t]*[:=\\-–][ \\t]*(?![—–-][ \\t]*(\\n|$))[^\\s]`, 'i');
     const title = new RegExp(`^\\s*(${alt})\\s*:?\\s*$`, 'i');
-    const ok = notes.some(n => line.test(n.note ?? '') || line.test(n.title ?? '') || (title.test(n.title ?? '') && (n.note ?? '').trim().length > 0));
+    const ok = notes.some(n => {
+      const body = noteToText(n.note);
+      const head = noteToText(n.title);
+      return line.test(body) || line.test(head) || (title.test(head) && body.length > 0);
+    });
     (ok ? filled : missing).push(f.name);
   }
   return { filled, missing, complete: missing.length === 0 };

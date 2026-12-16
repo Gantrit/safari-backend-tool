@@ -12,7 +12,8 @@ import { insightsDict } from '@/lib/i18n-insights';
 import { fmtMoney } from '@/lib/i18n';
 import { compactAge } from '@/lib/time';
 import { fanAlerts, sortTodos, TODO_TYPES, todoTypeOf, welcomeAlerts, type Alert, type ChatStateRow, type TodoType, type WelcomeRow } from '@/lib/insights';
-import { loadFanNames, loadTargets } from '@/lib/settings-data';
+import { loadFanNames, loadNotesFields, loadTargets } from '@/lib/settings-data';
+import { buildSpenderRows, needsNotes, spendByFan, type NotesCheck, type Tx } from '@/lib/spenders';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,7 +25,7 @@ const ALL_LIMIT = 25;
 const TYPE_LIMIT = 200;
 
 // Alerts = To-do-Liste (Tan 6.12.): eine Zeile pro Fan mit dem nächsten Schritt, dringendstes zuerst, ein Klick zum Chat.
-// „Notes incomplete“ ist vorerst raus (kommt später als eigene Seite unter Work).
+// „Notes“ (Tan 16.12.): Käufer der letzten 7 Tage ab notes_min_spend mit leeren/unvollständigen OM-Notizen; Details unter Top Spenders.
 export default async function Alerts({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const [, t, params] = await Promise.all([requirePage('alerts'), getT(), searchParams]);
   const A = insightsDict(t.lang).alerts;
@@ -38,7 +39,7 @@ export default async function Alerts({ searchParams }: { searchParams: Promise<R
   const since24h = new Date(now - 24 * 3600_000).toISOString();
   const welcomeSince = new Date(Math.min(Date.parse(range.fromIso), now - 48 * 3600_000)).toISOString();
 
-  const [targets, creators, chats, welcome, subs, bigSpenders, members, webhookSeen] = await Promise.all([
+  const [targets, creators, chats, welcome, subs, bigSpenders, members, webhookSeen, notesFields, recentTx] = await Promise.all([
     loadTargets(db),
     loadCreators(db),
     selectAll<ChatStateRow>((a, b) => byCreator(db.from('bt_chat_state').select('om_account_id, fan_id, last_fan_msg_at, last_our_msg_at, last_ppv_sent_at, last_ppv_price')
@@ -52,6 +53,9 @@ export default async function Alerts({ searchParams }: { searchParams: Promise<R
       .gte('spent', 1).order('spent', { ascending: false })).range(a, b)),
     db.from('bt_om_members').select('id, name, custom_name'),
     db.from('bt_sync_state').select('value').eq('key', 'webhook:last').maybeSingle(),
+    loadNotesFields(db),
+    selectAll<Tx>((a, b) => byCreator(db.from('bt_transactions').select('om_account_id, fan_id, amount, type, occurred_at')
+      .gte('occurred_at', new Date(now - 7 * 86400_000).toISOString()).not('fan_id', 'is', null)).range(a, b)),
   ]);
 
   const creatorOf = new Map(creators.map(c => [c.om_account_id, c]));
@@ -68,8 +72,25 @@ export default async function Alerts({ searchParams }: { searchParams: Promise<R
     .map(f => ({ kind: 'whale_no_ppv' as const, om_account_id: f.om_account_id, fan_id: f.fan_id, since: f.last_sale_at ?? '', level: 'warn' as const,
       minutes: f.last_sale_at ? Math.round((now - Date.parse(f.last_sale_at)) / 60_000) : Number.MAX_SAFE_INTEGER }));
 
+  // Notizen: Käufer der letzten 7 Tage ab Mindestbetrag (Gesamtausgaben), deren OM-Notizen geprüft und unvollständig sind.
+  const recent = spendByFan(recentTx).filter(r => (spend.get(r.key) ?? 0) >= targets.notes_min_spend && targets.notes_min_spend >= 0);
+  const notesChecks = new Map<string, NotesCheck>();
+  await Promise.all([...new Set(recent.map(r => r.om_account_id))].flatMap(acc => {
+    const ids = recent.filter(r => r.om_account_id === acc).map(r => r.fan_id);
+    const chunks: string[][] = [];
+    for (let i = 0; i < ids.length; i += 150) chunks.push(ids.slice(i, i + 150));
+    return chunks.map(async chunk => {
+      const { data } = await db.from('bt_fan_notes_check').select('om_account_id, fan_id, filled, missing, note_count, checked_at').eq('om_account_id', acc).in('fan_id', chunk);
+      for (const c of (data ?? []) as NotesCheck[]) notesChecks.set(key(c), c);
+    });
+  }));
+  const notesRows = buildSpenderRows(recent, spend, notesChecks, notesFields, targets).filter(needsNotes);
+  const notesMissing = new Map(notesRows.map(r => [r.key, r.missing]));
+  const notes: Alert[] = notesRows.map(r => ({ kind: 'notes_missing' as const, om_account_id: r.om_account_id, fan_id: r.fan_id, since: r.lastBuyAt,
+    minutes: Math.round((now - Date.parse(r.lastBuyAt)) / 60_000), level: r.tier === 'big' ? 'bad' as const : 'warn' as const }));
+
   // Ein Fan nur einmal in der Liste: der dringendste Eintrag gewinnt.
-  const sorted = sortTodos([...waiting, ...wAlerts, ...whales], a => spend.get(key(a)) ?? 0);
+  const sorted = sortTodos([...waiting, ...wAlerts, ...whales, ...notes], a => spend.get(key(a)) ?? 0);
   const seen = new Set<string>();
   const todos = sorted.filter(a => !seen.has(key(a)) && !!seen.add(key(a)));
   const counts = Object.fromEntries(TODO_TYPES.map(ty => [ty, todos.filter(a => todoTypeOf(a.kind) === ty).length])) as Record<TodoType, number>;
@@ -78,13 +99,21 @@ export default async function Alerts({ searchParams }: { searchParams: Promise<R
 
   // Kontext nur für die gezeigten Zeilen: Name, letzte Fan-Nachricht (Big Spender).
   const lastFanMsg = new Map<string, string>();
+  const chatterOf = new Map<string, number>();
   const whaleShown = shown.filter(a => a.kind === 'whale_no_ppv');
+  const notesShown = shown.filter(a => a.kind === 'notes_missing');
   const [names] = await Promise.all([
     loadFanNames(db, shown),
     ...[...new Set(whaleShown.map(a => a.om_account_id))].map(async acc => {
       const { data } = await db.from('bt_chat_state').select('om_account_id, fan_id, last_fan_msg_at').eq('om_account_id', acc)
         .in('fan_id', whaleShown.filter(a => a.om_account_id === acc).map(a => a.fan_id));
       for (const c of (data ?? []) as ChatStateRow[]) if (c.last_fan_msg_at) lastFanMsg.set(key(c), c.last_fan_msg_at);
+    }),
+    // Zuständig für Notizen: wer zuletzt als Chatter mit dem Fan schrieb.
+    ...[...new Set(notesShown.map(a => a.om_account_id))].map(async acc => {
+      const { data } = await db.from('bt_chat_state').select('om_account_id, fan_id, last_chatter_id').eq('om_account_id', acc)
+        .in('fan_id', notesShown.filter(a => a.om_account_id === acc).map(a => a.fan_id)).not('last_chatter_id', 'is', null);
+      for (const c of (data ?? []) as { om_account_id: number; fan_id: string; last_chatter_id: number }[]) chatterOf.set(key(c), Number(c.last_chatter_id));
     }),
   ]);
 
@@ -106,17 +135,19 @@ export default async function Alerts({ searchParams }: { searchParams: Promise<R
     : type === 'reply' ? T.typeHints.reply(targets.fan_wait_alert_min, targets.ppv_followup_min)
     : type === 'welcome' ? T.typeHints.welcome(targets.welcome_alert_after_min)
     : type === 'followup' ? T.typeHints.followup(targets.followup_after_seen_min)
-    : T.typeHints.whales(targets.whale_no_ppv_days);
+    : type === 'whales' ? T.typeHints.whales(targets.whale_no_ppv_days)
+    : T.typeHints.notes(money(targets.notes_min_spend), money(targets.notes_big_spend));
 
   const why = (a: Alert) => a.kind === 'ppv_waiting' ? T.why.ppv_waiting(a.extra?.price ? money(Number(a.extra.price)) : null)
     : a.kind === 'whale_no_ppv' ? T.why.whale_no_ppv(a.since ? Math.floor(a.minutes / 1440) : null)
+    : a.kind === 'notes_missing' ? T.why.notes_missing(notesMissing.get(key(a))?.length ? notesMissing.get(key(a))!.join(', ') : null)
     : T.why[a.kind as 'fan_waiting' | 'welcome_missing' | 'seen_no_followup'];
   const context = (a: Alert) => {
     const parts: string[] = [];
     if (spend.get(key(a))) parts.push(T.ctx.spent(money(spend.get(key(a))!)));
     if (a.kind === 'whale_no_ppv' && lastFanMsg.has(key(a))) parts.push(T.ctx.lastChat(compactAge(now - Date.parse(lastFanMsg.get(key(a))!))));
-    const chatter = welcomeBy.get(key(a))?.last_chatter_id;
-    if ((a.kind === 'seen_no_followup' || a.kind === 'welcome_missing') && chatter) parts.push(T.ctx.chatter(memberName.get(Number(chatter)) ?? `#${chatter}`));
+    const chatter = a.kind === 'notes_missing' ? chatterOf.get(key(a)) ?? welcomeBy.get(key(a))?.last_chatter_id : welcomeBy.get(key(a))?.last_chatter_id;
+    if ((a.kind === 'seen_no_followup' || a.kind === 'welcome_missing' || a.kind === 'notes_missing') && chatter) parts.push(T.ctx.chatter(memberName.get(Number(chatter)) ?? `#${chatter}`));
     return parts.join(' · ');
   };
 
@@ -158,7 +189,7 @@ export default async function Alerts({ searchParams }: { searchParams: Promise<R
           <td>{creatorLabel(creatorOf.get(a.om_account_id))}</td>
           <td className="num">{a.kind === 'whale_no_ppv'
             ? (a.since ? <Age iso={a.since} now={now} lang={t.lang} /> : <span className="muted small">{A.never}</span>)
-            : <strong className={a.level === 'bad' ? 'danger-text' : undefined}>{compactAge(a.minutes * 60_000)}</strong>}</td>
+            : <strong className={a.level === 'bad' && a.kind !== 'notes_missing' ? 'danger-text' : undefined}>{compactAge(a.minutes * 60_000)}</strong>}</td>
           <td className="small">{context(a) || <span className="muted">·</span>}</td>
         </tr>)}</tbody>
       </table></div>}
