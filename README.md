@@ -37,7 +37,7 @@ aus der OnlyMonsters-API; OnlyFans wird nie direkt angesprochen.
   („Reply now“, „Follow up on the PPV“, „Send the welcome message“, „Send a follow-up“, „Send a PPV offer“), Grund, Wartezeit, Kontext
   (Ausgaben, letzte Fan-Nachricht, letzter Chatter) und Copy-chat-link. Reihenfolge `sortTodos` (rot zuerst, dann Art, Ausgaben, Wartezeit);
   „All“ zeigt die 25 dringendsten, Filter `type` = reply | welcome | followup | whales mit Zählern. Oben die Tageserinnerung „X neue Subs · Y geantwortet“.
-  „Notes incomplete“ ist vorerst raus (kommt später als eigene Seite unter Work; Notiz-Prüfung im Sync läuft weiter).
+  To-do „Notes“ (16.12.): Käufer der letzten 7 Tage ab `notes_min_spend` ($20 Gesamtausgaben), deren OM-Fan-Notizen Pflichtfelder fehlen; mit letztem Chatter.
   „Fan wartet“ ist nur mit dem OnlyMonsters-Webhook `chat.message` live (Seite zeigt einen Hinweis, wenn keiner ankommt).
 - **Fan Priority** (auch Chatter): zwei Filterstufen: Liste (`view`: Priorität, wartet, aktiv im Chat, Big Spender ohne PPV) und
   Spender-Level (`seg`: Wale, Big Spender, Käufer, Free/Trial ohne Kauf, Nicht-Käufer; Ausgaben über die ganze geladene Historie) aus
@@ -49,6 +49,12 @@ aus der OnlyMonsters-API; OnlyFans wird nie direkt angesprochen.
   Migration 007: `fan_scan_at`, `scanned_from`, `scan_complete`); zeigt Fan Priority noch ungelesene Chats, liest die Seite sie danach im Hintergrund
   (`after`, `lib/fan-chat-scan.ts`, ~45 s, Sperre `chatscan:lock`). Ohne Fan-Nachricht in den gelesenen Nachrichten: „3mo+“. Kürzere Abrufe überschreiben
   bekannte Zeitpunkte nie (`mergeChatState`). Abonniert seit ohne Abo in der Historie: „before <Historienbeginn>“.
+- **Top Spenders** (`/spenders`, unter Work, Migration 011, Tan 16.12.): wer im Zeitraum (Standard heute, Berlin) am meisten ausgab (PPV + Trinkgeld),
+  bester Spender je Creator, Notiz-Status je Fan (vollständig / unvollständig / keine Notizen / noch nicht geprüft) gegen die Notiz-Vorlage unter Settings.
+  Pflichtfelder hängen an den Gesamtausgaben: ab `notes_min_spend` ($20) die Zeilen ohne „+“, ab `notes_big_spend` ($100) alle. OM-Notizen kommen als HTML
+  (`noteToText`). Letzter Chatter = `bt_chat_state.last_chatter_id` (letzte Nachricht mit sender.type chatter, wird bei jedem Chat-Lesen gesetzt).
+  Beim Öffnen holt die Seite im Hintergrund Käufe der letzten 26 Std. (`syncRecentSales`, max. alle 10 Min.) und prüft Notizen veralteter Spender
+  (`refreshNotesChecks`, nur OM-Notizen-Endpunkt, kein Chat wird gelesen). Der Sync prüft Käufer der letzten 3 Tage (`checkSpenderNotes`).
 - **Notes** (unter Work, Migration 008 `bt_fan_notes`): OnlyMonsters AI Tools → Notes hat keine API (OpenAPI-Spec `omapi.onlymonster.ai/docs/json`,
   7.12.2026). Darum zwei Quellen: (1) in OM gespeicherte Fan-Notizen (auch AI Notes nach „Save to fan notes“) kopiert der Abgleich für Fans,
   die in 14 Tagen geschrieben haben (`collectOmNotes`, je Fan 1×/Tag), und jedes Öffnen von „Notes“ an einem Fan; (2) eigener Button

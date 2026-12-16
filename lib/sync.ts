@@ -4,7 +4,7 @@ import { getChatMessages, getChatMessagesPage, getFan, getFanNotes, listAccounts
 import { dayRangeUtc } from '@/lib/time';
 import { computeChatState, computeWelcomeStatus } from '@/lib/welcome';
 import { checkNotes, parseNotesTemplate } from '@/lib/targets';
-import { collectOmNotes, saveOmNotes } from '@/lib/notes-store';
+import { checkSpenderNotes, collectOmNotes, saveOmNotes } from '@/lib/notes-store';
 import { mergeChatState, pickChatsToRefresh } from '@/lib/insights';
 
 type Db = ReturnType<typeof createAdminClient>;
@@ -107,14 +107,18 @@ type ScanInfo = { fan_scan_at: string; scanned_from: string | null; scan_complet
 
 export async function saveChatState(db: Db, accountId: number, fanId: string, chat: ReturnType<typeof computeChatState>, scan?: ScanInfo) {
   if (!chat.lastFanMsgAt && !chat.lastOurMsgAt && !scan) return;
-  const { data: prev } = await db.from('bt_chat_state').select('last_fan_msg_at, last_our_msg_at, last_ppv_sent_at, last_ppv_price')
+  const { data: prev } = await db.from('bt_chat_state').select('last_fan_msg_at, last_our_msg_at, last_ppv_sent_at, last_ppv_price, last_chatter_at')
     .eq('om_account_id', accountId).eq('fan_id', fanId).maybeSingle();
   const merged = mergeChatState(prev, {
     last_fan_msg_at: chat.lastFanMsgAt, last_our_msg_at: chat.lastOurMsgAt,
     last_ppv_sent_at: chat.lastPpvSentAt, last_ppv_price: chat.lastPpvPrice,
   });
+  // Zuständiger Chatter: nur überschreiben, wenn die gelesene Chatter-Nachricht neuer ist.
+  const chatter = chat.lastChatterId != null && chat.lastChatterAt
+    && (!prev?.last_chatter_at || Date.parse(chat.lastChatterAt) > Date.parse(prev.last_chatter_at))
+    ? { last_chatter_id: chat.lastChatterId, last_chatter_at: chat.lastChatterAt } : {};
   await check(db.from('bt_chat_state').upsert({
-    om_account_id: accountId, fan_id: fanId, ...merged, ...(scan ?? {}),
+    om_account_id: accountId, fan_id: fanId, ...merged, ...chatter, ...(scan ?? {}),
     updated_at: new Date().toISOString(),
   }, { onConflict: 'om_account_id,fan_id' }), 'Chat-Stand speichern');
 }
@@ -549,6 +553,10 @@ export async function runSync(kind: 'cron' | 'manual', days: number, defer?: Def
       const notes = await checkNewSubNotes(db, Math.min(deadline - 40_000, Date.now() + 40_000));
       detail.notes = { checked: notes.checked, open: notes.open };
       errors.push(...notes.errors.slice(0, 10));
+      // Notizen der Käufer ab notes_min_spend prüfen (Top Spenders, To-do „Notes“).
+      const spenderNotes = await checkSpenderNotes(db, Math.min(deadline - 38_000, Date.now() + 30_000));
+      detail.spenderNotes = { checked: spenderNotes.checked, open: spenderNotes.open };
+      errors.push(...spenderNotes.errors.slice(0, 10));
       // OM-Fan-Notizen (auch aus OM AI Notes per „Save to fan notes“) in bt_fan_notes sammeln.
       const collected = await collectOmNotes(db, Math.min(deadline - 35_000, Date.now() + 25_000));
       detail.notesCollected = { checked: collected.checked, saved: collected.saved, open: collected.open };
@@ -567,4 +575,35 @@ export async function runSync(kind: 'cron' | 'manual', days: number, defer?: Def
   }
   await slow();
   return { status: errors.length ? 'partial' : 'success', background: false, ...detail, errors };
+}
+
+const SALES_KEY = 'sales:quick';
+
+/**
+ * Schneller Abgleich der Käufe der letzten Stunden (Top Spenders „heute“): nur Abos und Transaktionen,
+ * höchstens alle `minEveryMin` Minuten. Liefert den Zeitpunkt des letzten Abgleichs.
+ */
+export async function syncRecentSales(db: Db, hours = 26, minEveryMin = 10) {
+  const { data } = await db.from('bt_sync_state').select('value').eq('key', SALES_KEY).maybeSingle();
+  const last = Date.parse((data?.value as { at?: string } | null)?.at ?? '');
+  if (Number.isFinite(last) && Date.now() - last < minEveryMin * 60_000) return { skipped: true, errors: [] as string[] };
+  const at = new Date().toISOString();
+  // Zuerst den Zeitstempel setzen: gleichzeitige Seitenaufrufe starten keinen zweiten Abgleich.
+  await db.from('bt_sync_state').upsert({ key: SALES_KEY, value: { at }, updated_at: at }, { onConflict: 'key' });
+  const accounts = await syncCreators(db);
+  const start = new Date(Date.now() - hours * 3600_000).toISOString();
+  const errors: string[] = [];
+  await Promise.all(accounts.map(a => syncAccountRange(db, a, start, at).catch(e => { errors.push(`${a.username ?? a.id}: ${(e as Error).message}`); })));
+  return { skipped: false, errors };
+}
+
+/** Wann Käufe zuletzt abgeglichen wurden (schneller Abgleich oder voller Sync). */
+export async function salesSyncedAt(db: Db) {
+  const [quick, run] = await Promise.all([
+    db.from('bt_sync_state').select('value').eq('key', SALES_KEY).maybeSingle(),
+    db.from('bt_sync_runs').select('started_at').neq('status', 'failed').order('started_at', { ascending: false }).limit(1).maybeSingle(),
+  ]);
+  const times = [(quick.data?.value as { at?: string } | null)?.at, run.data?.started_at as string | undefined]
+    .filter((x): x is string => !!x && Number.isFinite(Date.parse(x)));
+  return times.sort().at(-1) ?? null;
 }

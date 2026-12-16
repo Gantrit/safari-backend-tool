@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import { getTeamMember } from '@/lib/auth';
 import { createAdminClient } from '@/lib/supabase/server';
-import { parseNotesTemplate, parseTargetForm, TARGET_DEFS, type TargetKey } from '@/lib/targets';
+import { parseNotesTemplate, parseTargetForm, templateLines, TARGET_DEFS, type TargetKey } from '@/lib/targets';
 import { backfillHistory } from '@/lib/sync';
 import { listAccounts } from '@/lib/om';
 
@@ -36,7 +36,7 @@ export async function saveNotesTemplate(_prev: TargetsResult, form: FormData): P
   const me = await admin();
   if (!me) return { ok: false, code: 'forbidden' };
   const fields = parseNotesTemplate(String(form.get('template') ?? ''));
-  const lines = fields.map(f => f.synonyms.join(' / '));
+  const lines = templateLines(fields);
   const { error } = await createAdminClient().from('bt_settings').upsert({ key: 'notes_template', value: lines, updated_at: new Date().toISOString(), updated_by: me.email }, { onConflict: 'key' });
   if (error) return { ok: false, code: 'failed', detail: error.message };
   // Alte Prüfergebnisse passen nicht mehr zur Vorlage: beim nächsten Abgleich neu prüfen (Zeitstempel zurücksetzen, nichts löschen).

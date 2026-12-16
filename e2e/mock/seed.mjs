@@ -35,6 +35,11 @@ export function seed() {
     // Verlängerungen zählen nicht als neue Subs.
     subs.push({ id: subs.length + 1, om_account_id: c.om_account_id, fan_id: '4999', subscribed_at: iso(now - 3_600_000), price_gross: 9.99, action: 'prolong', type: 'regular' });
   });
+  // Top Spenders: zwei Spender von heute (vor 2 Std.) mit geprüften Notizen.
+  // 6001 (Alpha): $150 → alle Felder Pflicht, nur Name und Alter da. 6002 (Bravo): $40 → Grundfelder vollständig.
+  txs.push({ id: 't6001', om_account_id: 101, fan_id: '6001', amount: 150, type: 'Payment for message', status: 'done', occurred_at: iso(now - 2 * 3_600_000) });
+  txs.push({ id: 't6002', om_account_id: 102, fan_id: '6002', amount: 40, type: 'Payment for message', status: 'done', occurred_at: iso(now - 2 * 3_600_000) });
+  fans.push({ om_account_id: 101, fan_id: '6001', username: 'bigtipper', custom_name: 'Big Tipper' }, { om_account_id: 102, fan_id: '6002', username: 'notesdone', custom_name: null });
   return {
     bt_team_members: [
       { email: 'admin@test.local', name: 'Test Admin', role: 'admin', active: true, pages: null, created_at: '2026-12-01T00:00:00Z' },
@@ -50,7 +55,7 @@ export function seed() {
     bt_chatter_daily: chatterDays(now),
     bt_auto_message_snapshots: [],
     bt_settings: [],
-    bt_sync_state: [{ key: 'history:101', value: { earliest: iso(now - 90 * 86_400_000) } }, { key: 'active_fans:101', value: { at: iso(now), fan_ids: ['5002', '5003'] } }],
+    bt_sync_state: [{ key: 'sales:quick', value: { at: iso(now) } }, { key: 'history:101', value: { earliest: iso(now - 90 * 86_400_000) } }, { key: 'active_fans:101', value: { at: iso(now), fan_ids: ['5002', '5003'] } }],
     bt_mass_messages: CREATORS.flatMap((c, ci) => [0, 1, 2].map(i => ({
       om_account_id: c.om_account_id, kind: i === 2 ? 'priority' : 'mass', id: `m${ci}${i}`, name: i === 2 ? `Campaign ${ci}` : null,
       text: ['hey babe, miss me? 😘', 'new set just dropped', 'only for my favs'][i], price_gross: i === 1 ? 15 : 0, status: 'done',
@@ -61,8 +66,13 @@ export function seed() {
       { om_account_id: 101, fan_id: '5002', last_fan_msg_at: iso(now - 12 * 60_000), last_our_msg_at: iso(now - 30 * 60_000), last_ppv_sent_at: null, last_ppv_price: null },
       { om_account_id: 101, fan_id: '5003', last_fan_msg_at: iso(now - 7 * 60_000), last_our_msg_at: iso(now - 9 * 60_000), last_ppv_sent_at: iso(now - 9 * 60_000), last_ppv_price: 25 },
       { om_account_id: 102, fan_id: '5030', last_fan_msg_at: iso(now - 60_000), last_our_msg_at: iso(now - 30_000), last_ppv_sent_at: null, last_ppv_price: null },
+      { om_account_id: 101, fan_id: '6001', last_fan_msg_at: iso(now - 5 * 3_600_000), last_our_msg_at: iso(now - 4 * 3_600_000), last_ppv_sent_at: null, last_ppv_price: null, last_chatter_id: 2, last_chatter_at: iso(now - 4 * 3_600_000) },
     ],
-    bt_fan_notes_check: welcome.filter(w => w.status === 'replied').slice(0, 3).map((w, i) => ({ om_account_id: w.om_account_id, fan_id: w.fan_id, filled: ['Name', 'Age'], missing: i ? ['From', 'Job', 'Relationship', 'Likes'] : [], note_count: 1, checked_at: iso(now - 3_600_000) })),
+    bt_fan_notes_check: [
+      ...welcome.filter(w => w.status === 'replied').slice(0, 3).map((w, i) => ({ om_account_id: w.om_account_id, fan_id: w.fan_id, filled: ['Name', 'Age'], missing: i ? ['From', 'Job', 'Relationship', 'Likes'] : [], note_count: 1, checked_at: iso(now - 3_600_000) })),
+      { om_account_id: 101, fan_id: '6001', filled: ['Name', 'Age'], missing: ['Location', 'Likes', 'Preferences', 'Job', 'Relationship'], note_count: 1, checked_at: iso(now - 5 * 60_000) },
+      { om_account_id: 102, fan_id: '6002', filled: ['Name', 'Age', 'Location', 'Likes', 'Preferences'], missing: ['Job', 'Relationship'], note_count: 2, checked_at: iso(now - 5 * 60_000) },
+    ],
     bt_fan_summary: fanSummary(subs, txs),
     // Creator-Roster: Alpha hat zwei Accounts (wie Nina), Delta noch keinen, Old ist inaktiv.
     bt_creator_roster: [

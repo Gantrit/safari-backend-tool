@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { getTeamMember } from '@/lib/auth';
 import { getFanNotes } from '@/lib/om';
 import { createAdminClient } from '@/lib/supabase/server';
-import { saveOmNotes } from '@/lib/notes-store';
+import { saveNotesCheck, saveOmNotes } from '@/lib/notes-store';
 
 // Notizen eines Fans aus OnlyMonsters, nur für Team-Mitglieder; liest OM nur und kopiert die Notizen nach bt_fan_notes.
 export async function GET(request: Request) {
@@ -17,7 +17,9 @@ export async function GET(request: Request) {
   try {
     const notes = await getFanNotes(account, fan);
     // Gleich mitsammeln (Fehler beim Speichern ändern die Anzeige nicht).
-    await saveOmNotes(createAdminClient(), account, fan, notes).catch(() => undefined);
+    // Vorlagen-Prüfung gleich aktualisieren (Top Spenders, Alerts → Notes).
+    const db = createAdminClient();
+    await saveOmNotes(db, account, fan, notes).then(() => saveNotesCheck(db, account, fan, notes)).catch(() => undefined);
     return NextResponse.json({ notes });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : 'Notizen nicht abrufbar' }, { status: 502 });

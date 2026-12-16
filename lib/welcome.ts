@@ -33,6 +33,9 @@ export type ChatState = {
   lastOurMsgAt: string | null;
   lastPpvSentAt: string | null;
   lastPpvPrice: number | null;
+  /** Letzte Nachricht eines Chatters (sender.type chatter): wer zuletzt für diesen Fan zuständig war. */
+  lastChatterId: number | null;
+  lastChatterAt: string | null;
   /** Letzte Nachricht stammt vom Fan: nach dem Abruf (der den Chat auf OnlyFans als gelesen markiert) wieder auf ungelesen setzen. */
   fanWroteLast: boolean;
 };
@@ -45,11 +48,14 @@ export function computeChatState(messages: OmMessage[]): ChatState {
   const lastFan = [...sorted].reverse().find(m => !m.is_sent_by_me);
   const lastOur = [...sorted].reverse().find(m => m.is_sent_by_me);
   const lastPpv = [...sorted].reverse().find(m => m.is_sent_by_me && Number(m.price) > 0);
+  const lastChatter = [...sorted].reverse().find(m => m.is_sent_by_me && m.sender?.type === 'chatter' && m.sender.user_id != null && Number.isFinite(Number(m.sender.user_id)));
   return {
     lastFanMsgAt: lastFan?.created_at ?? null,
     lastOurMsgAt: lastOur?.created_at ?? null,
     lastPpvSentAt: lastPpv?.created_at ?? null,
     lastPpvPrice: lastPpv ? Number(lastPpv.price) : null,
+    lastChatterId: lastChatter ? Number(lastChatter.sender!.user_id) : null,
+    lastChatterAt: lastChatter?.created_at ?? null,
     fanWroteLast: sorted.length > 0 && !sorted[sorted.length - 1].is_sent_by_me,
   };
 }

@@ -2,6 +2,7 @@
 
 import { dict, LOCALE, type Lang } from '@/lib/i18n';
 import { useState } from 'react';
+import { noteToText } from '@/lib/targets';
 
 type Note = { id: string; title: string | null; note: string; pinned: boolean; updated_at: string };
 type AiNote = { summary: string; fields: { label: string; value: string }[]; message_count: number };
@@ -38,7 +39,7 @@ export function FanNotes({ account, fan, lang = 'en', ai = false }: { account: n
     {state === 'done' && (notes.length === 0
       ? <div className="muted small">{t.none}</div>
       : <ul className="note-list">{notes.map(n => <li key={n.id}>
-        {n.pinned && <span className="pill small">{t.pinned}</span>} {n.title && <strong>{n.title}: </strong>}{n.note}
+        {n.pinned && <span className="pill small">{t.pinned}</span>} {n.title && <strong>{n.title}: </strong>}<span className="pre">{noteToText(n.note)}</span>
         <div className="muted small">{new Date(n.updated_at).toLocaleString(LOCALE[lang], { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Berlin' })}</div>
       </li>)}</ul>)}
   </div>;

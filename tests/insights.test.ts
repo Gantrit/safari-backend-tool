@@ -129,9 +129,11 @@ test('alerts to-do: red first, then by kind, then spend, then longest waiting', 
     { id: 'wait-small', kind: 'fan_waiting' as const, level: 'warn' as const, minutes: 8 },
     { id: 'wait-big', kind: 'fan_waiting' as const, level: 'warn' as const, minutes: 6 },
     { id: 'ppv', kind: 'ppv_waiting' as const, level: 'warn' as const, minutes: 6 },
+    { id: 'notes', kind: 'notes_missing' as const, level: 'bad' as const, minutes: 600 },
   ];
   const spent: Record<string, number> = { 'wait-big': 500, 'wait-small': 5 };
-  assert.deepEqual(sortTodos(list, a => spent[a.id] ?? 0).map(a => a.id), ['welcome-red', 'ppv', 'wait-big', 'wait-small', 'whale']);
+  // Notizen (auch „bad“ bei Big Spendern) kommen ans Ende: niemand wartet auf eine Antwort.
+  assert.deepEqual(sortTodos(list, a => spent[a.id] ?? 0).map(a => a.id), ['welcome-red', 'ppv', 'wait-big', 'wait-small', 'whale', 'notes']);
   assert.equal(todoTypeOf('ppv_waiting'), 'reply');
-  assert.equal(todoTypeOf('notes_missing'), null);
+  assert.equal(todoTypeOf('notes_missing'), 'notes');
 });

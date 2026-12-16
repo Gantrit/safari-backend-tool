@@ -11,6 +11,7 @@ import { loadFanNames } from '@/lib/settings-data';
 import { resolveRange, rangeQuery } from '@/lib/range';
 import { getT } from '@/lib/i18n-server';
 import { fmtNum } from '@/lib/i18n';
+import { noteToText } from '@/lib/targets';
 
 export const dynamic = 'force-dynamic';
 
@@ -99,7 +100,7 @@ export default async function Notes({ searchParams }: { searchParams: Promise<Re
             {r.pinned && <div><span className="pill small">{t.notes.pinned}</span></div>}</td>
           <td className="note-cell">{r.source === 'ai' && Array.isArray(r.fields)
             ? <><AiFields fields={r.fields} summary={r.summary ?? ''} />{r.message_count != null && <div className="muted small">{N.messages(r.message_count)}</div>}</>
-            : <>{r.title && <strong>{r.title}: </strong>}<span className="pre">{r.note || '—'}</span></>}</td>
+            : <>{r.title && <strong>{r.title}: </strong>}<span className="pre">{(r.source === 'om' ? noteToText(r.note) : r.note) || '—'}</span></>}</td>
           <td><LocalTime lang={t.lang} iso={r.updated_at} withDate /></td>
           <td className="muted small">{r.source === 'om' ? 'OnlyMonsters' : (r.created_by ?? '—')}</td>
         </tr>)}</tbody>

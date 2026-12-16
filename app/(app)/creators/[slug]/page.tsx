@@ -19,6 +19,7 @@ import { fmtMoney, fmtNum, fmtWeekday } from '@/lib/i18n';
 import { isActiveSub, segmentOf, type FanSummary, type Segment } from '@/lib/insights';
 import { loadFanNames, loadTargets } from '@/lib/settings-data';
 import { loadAllAccounts, loadRoster } from '@/lib/roster';
+import { noteToText } from '@/lib/targets';
 import { addDays, mondayOf, planDueDay } from '@/lib/mass-plan';
 
 export const dynamic = 'force-dynamic';
@@ -210,11 +211,11 @@ export default async function CreatorPage({ params, searchParams }: { params: Pr
             <td>{sub === null ? <span className="muted">—</span> : <span className={sub ? 'ok-text small' : 'danger-text small'}>{sub ? F.subActive : F.subEnded}</span>}</td>
             <td className="note-cell">
               <details className="fan-notes-box">
-                <summary>{notes.length ? C.notes.count(notes.length) : C.notes.none}{notes[0] && <span className="muted small note-peek"> · {(notes[0].summary || notes[0].note).slice(0, 90)}</span>}</summary>
+                <summary>{notes.length ? C.notes.count(notes.length) : C.notes.none}{notes[0] && <span className="muted small note-peek"> · {(notes[0].summary || noteToText(notes[0].note)).slice(0, 90)}</span>}</summary>
                 <ul className="note-list">{notes.map(n => <li key={n.id} data-source={n.source}>
                   <span className={`pill small src-${n.source}`}>{C.notes.source[n.source]}</span>{n.pinned && <span className="pill small">📌</span>}{' '}
                   {n.source === 'ai' && Array.isArray(n.fields) ? <AiFields fields={n.fields} summary={n.summary ?? ''} />
-                    : <>{n.title && <strong>{n.title}: </strong>}<span className="pre">{n.note}</span></>}
+                    : <>{n.title && <strong>{n.title}: </strong>}<span className="pre">{noteToText(n.note)}</span></>}
                   <div className="muted small"><Age iso={n.updated_at} now={now} lang={t.lang} />{n.created_by && n.source !== 'om' && ` · ${C.notes.by(n.created_by)}`}
                     {n.source === 'manual' && (isAdmin || n.created_by === member.email) && <> · <DeleteFanNote id={n.id} lang={t.lang} /></>}</div>
                 </li>)}</ul>
