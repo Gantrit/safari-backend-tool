@@ -11,7 +11,7 @@ export function SideNav({ t, trackerUrl, pages, isAdmin }: { t: Dict['nav']; tra
   const item = (page: PageKey | 'settings', href: string, label: string) =>
     (page === 'settings' ? isAdmin : pages.includes(page)) &&
     <Link href={href} className="side-link" aria-current={(href === '/' ? path === '/' : path.startsWith(href)) ? 'page' : undefined}>{label}</Link>;
-  const work = (['alerts', 'checklists', 'shiftreports', 'spenders', 'fans', 'notes', 'creators', 'massplan'] as PageKey[]).some(p => pages.includes(p));
+  const work = (['alerts', 'checklists', 'shiftreports', 'scripts', 'spenders', 'fans', 'notes', 'creators', 'massplan'] as PageKey[]).some(p => pages.includes(p));
   const backend = (['insights', 'overview', 'subs', 'welcome', 'messages', 'revenue', 'chatter'] as PageKey[]).some(p => pages.includes(p));
   const traffic = pages.includes('traffic');
   return <>
@@ -21,6 +21,7 @@ export function SideNav({ t, trackerUrl, pages, isAdmin }: { t: Dict['nav']; tra
       {item('alerts', '/alerts', t.alerts)}
       {item('checklists', '/checklists', t.checklists)}
       {item('shiftreports', '/shift-reports', t.shiftreports)}
+      {item('scripts', '/scripts', t.scripts)}
       {item('spenders', '/spenders', t.spenders)}
       {item('fans', '/fans', t.fans)}
       {item('notes', '/notes', t.notes)}

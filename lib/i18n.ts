@@ -38,7 +38,7 @@ const en = {
     main: 'Main navigation', backend: 'Backend', traffic: 'Traffic', overview: 'Overview', subs: 'New Subs',
     welcome: 'Welcome Messages', chatter: 'Chatters', social: 'Social Media', tracker: 'Social Tracker ↗',
     phoneFarm: 'Phone Farm', soon: 'soon', phoneFarmHint: 'Phone Farm link coming soon', admin: 'Admin', settings: 'Settings',
-    insights: 'Insights', alerts: 'Alerts', fans: 'Fan Priority', messages: 'Mass Messages', revenue: 'Revenue & Conversion', work: 'Work', notes: 'Notes', creators: 'Creators', massplan: 'MM Plan', spenders: 'Top Spenders', checklists: 'Checklists', shiftreports: 'Shift Reports',
+    insights: 'Insights', alerts: 'Alerts', fans: 'Fan Priority', messages: 'Mass Messages', revenue: 'Revenue & Conversion', work: 'Work', notes: 'Notes', creators: 'Creators', massplan: 'MM Plan', spenders: 'Top Spenders', checklists: 'Checklists', shiftreports: 'Shift Reports', scripts: 'Scripts',
   },
   range: {
     labels: {
@@ -184,7 +184,7 @@ const en = {
     team: 'Team', invite: 'Invite someone', email: 'Email', name: 'Name', role: 'Role', pages: 'Pages', status: 'Status',
     roles: { admin: 'Admin', chatter: 'Chatter' } as Record<'admin' | 'chatter', string>,
     roleHints: { admin: 'sees everything, manages the team', chatter: 'sees the pages ticked below' } as Record<'admin' | 'chatter', string>,
-    pageNames: { insights: 'Insights', alerts: 'Alerts', overview: 'Overview', subs: 'New Subs', welcome: 'Welcome Messages', fans: 'Fan Priority', messages: 'Mass Messages', revenue: 'Revenue & Conversion', chatter: 'Chatters', traffic: 'Traffic', notes: 'Notes', creators: 'Creators', massplan: 'MM Plan', spenders: 'Top Spenders', checklists: 'Checklists', shiftreports: 'Shift Reports' } as Record<PageKey, string>,
+    pageNames: { insights: 'Insights', alerts: 'Alerts', overview: 'Overview', subs: 'New Subs', welcome: 'Welcome Messages', fans: 'Fan Priority', messages: 'Mass Messages', revenue: 'Revenue & Conversion', chatter: 'Chatters', traffic: 'Traffic', notes: 'Notes', creators: 'Creators', massplan: 'MM Plan', spenders: 'Top Spenders', checklists: 'Checklists', shiftreports: 'Shift Reports', scripts: 'Scripts' } as Record<PageKey, string>,
     allPages: 'all pages', defaultPages: 'default', sendInvite: 'Send invite', sending: 'Sending…', save: 'Save', saving: 'Saving…', saved: 'Saved',
     active: 'Active', revoked: 'Access revoked', invited: 'Invited', you: 'you',
     revoke: 'Revoke access', restore: 'Give access again', remove: 'Remove', confirmRemove: 'Remove for good?', yesRemove: 'Yes, remove', cancel: 'Cancel', edit: 'Edit',
@@ -255,7 +255,7 @@ const de: Dict = {
     main: 'Hauptnavigation', backend: 'Backend', traffic: 'Traffic', overview: 'Overview', subs: 'Neue Subs',
     welcome: 'Welcome-Messages', chatter: 'Chatter', social: 'Social Media', tracker: 'Social Tracker ↗',
     phoneFarm: 'Phone Farm', soon: 'bald', phoneFarmHint: 'Kopplung mit der Phone Farm folgt', admin: 'Admin', settings: 'Einstellungen',
-    insights: 'Insights', alerts: 'Alarme', fans: 'Fan-Priorität', messages: 'Mass Messages', revenue: 'Umsatz & Conversion', work: 'Arbeit', notes: 'Notizen', creators: 'Creator', massplan: 'MM-Plan', spenders: 'Top-Spender', checklists: 'Checklisten', shiftreports: 'Shift Reports',
+    insights: 'Insights', alerts: 'Alarme', fans: 'Fan-Priorität', messages: 'Mass Messages', revenue: 'Umsatz & Conversion', work: 'Arbeit', notes: 'Notizen', creators: 'Creator', massplan: 'MM-Plan', spenders: 'Top-Spender', checklists: 'Checklisten', shiftreports: 'Shift Reports', scripts: 'Scripts',
   },
   range: {
     labels: {
@@ -401,7 +401,7 @@ const de: Dict = {
     team: 'Team', invite: 'Jemanden einladen', email: 'E-Mail', name: 'Name', role: 'Rolle', pages: 'Seiten', status: 'Status',
     roles: { admin: 'Admin', chatter: 'Chatter' },
     roleHints: { admin: 'sieht alles, verwaltet das Team', chatter: 'sieht die unten angehakten Seiten' },
-    pageNames: { insights: 'Insights', alerts: 'Alarme', overview: 'Overview', subs: 'Neue Subs', welcome: 'Welcome-Messages', fans: 'Fan-Priorität', messages: 'Mass Messages', revenue: 'Umsatz & Conversion', chatter: 'Chatter', traffic: 'Traffic', notes: 'Notizen', creators: 'Creator', massplan: 'MM-Plan', spenders: 'Top-Spender', checklists: 'Checklisten', shiftreports: 'Shift Reports' },
+    pageNames: { insights: 'Insights', alerts: 'Alarme', overview: 'Overview', subs: 'Neue Subs', welcome: 'Welcome-Messages', fans: 'Fan-Priorität', messages: 'Mass Messages', revenue: 'Umsatz & Conversion', chatter: 'Chatter', traffic: 'Traffic', notes: 'Notizen', creators: 'Creator', massplan: 'MM-Plan', spenders: 'Top-Spender', checklists: 'Checklisten', shiftreports: 'Shift Reports', scripts: 'Scripts' },
     allPages: 'alle Seiten', defaultPages: 'Standard', sendInvite: 'Einladung senden', sending: 'Sendet…', save: 'Speichern', saving: 'Speichert…', saved: 'Gespeichert',
     active: 'Aktiv', revoked: 'Zugang entzogen', invited: 'Eingeladen', you: 'du',
     revoke: 'Zugang entziehen', restore: 'Zugang wieder geben', remove: 'Entfernen', confirmRemove: 'Endgültig entfernen?', yesRemove: 'Ja, entfernen', cancel: 'Abbrechen', edit: 'Bearbeiten',

@@ -683,3 +683,105 @@ test('Shift Reports: write, duplicate is refused, edit, filter, delete', async (
   await card.getByRole('button', { name: 'Delete this report?' }).click();
   await expect(card).toHaveCount(0);
 });
+
+// ---------- Scripts (24.12.) ----------
+test('Scripts: tabs, filters, search, fan name and copy', async ({ page, context }) => {
+  test.skip(!mock, 'relies on the test data: mock only');
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await visit(page, '/scripts');
+  await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Scripts', exact: true })).toHaveAttribute('aria-current', 'page');
+  const card = main(page).locator('[data-script="e1"]');
+  await expect(card.locator('summary')).toContainText('2 PPVs · $35 in total');
+  await expect(card.locator('.price-ladder')).toHaveText('$10 → $25');
+  await card.locator('summary').click();
+  await expect(card.locator('[data-flagged]')).toHaveText('On the word list: testword');
+  await expect(card.locator('li').first()).toContainText('Hey, how was your day?');
+  await main(page).getByLabel('Fan name').fill('Tom');
+  await card.locator('li').first().getByRole('button', { name: 'Copy' }).click();
+  await expect(card.locator('li').first().getByRole('button')).toHaveText('✓ Copied');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('Hey Tom, how was your day?');
+
+  const filters = main(page).locator('#script-filters');
+  await clickAndWait(page, filters.getByRole('link', { name: 'Welcome', exact: true }), 'scripts → welcome');
+  await expect(main(page).locator('[data-script]')).toHaveCount(1);
+  await clickAndWait(page, filters.getByRole('link', { name: 'All', exact: true }).first(), 'scripts → all');
+  await clickAndWait(page, filters.getByRole('link', { name: 'Alpha', exact: true }), 'scripts → Alpha');
+  await clickAndWait(page, filters.getByRole('link', { name: 'German', exact: true }), 'scripts → German');
+  await expect(main(page).locator('[data-script]')).toHaveCount(1);
+  await main(page).getByRole('searchbox', { name: 'Search' }).fill('nothing here');
+  await main(page).getByRole('button', { name: 'Search' }).click();
+  await expect(main(page).locator('[data-empty]')).toHaveText('Nothing matches this filter.');
+  await clickAndWait(page, main(page).getByRole('link', { name: 'Clear' }), 'scripts → clear search');
+
+  const tabs = main(page).locator('#script-tabs');
+  await clickAndWait(page, tabs.getByRole('link', { name: 'Replies' }), 'scripts → replies');
+  await main(page).locator('[data-entry="f1"] summary').click();
+  await expect(main(page).locator('[data-entry="f1"] li')).toHaveCount(2);
+  await clickAndWait(page, tabs.getByRole('link', { name: 'Playbook' }), 'scripts → playbook');
+  await expect(main(page).locator('[data-entry="f2"]')).toContainText('How to start');
+  await clickAndWait(page, tabs.getByRole('link', { name: 'Word check' }), 'scripts → word check');
+  const check = main(page).locator('#word-check');
+  await check.getByRole('textbox').fill('all fine');
+  await expect(check.getByRole('status')).toHaveText('No word from the list found.');
+  await check.getByRole('textbox').fill('a TESTWORD!');
+  await expect(check.getByRole('status')).toContainText('testword · Only for the test');
+});
+
+test('Scripts: admin adds, edits, hides; chatter only reads', async ({ page, browser, problems }) => {
+  test.skip(!mock, 'writes data: mock only');
+  await visit(page, '/scripts');
+  await main(page).getByRole('button', { name: 'New script' }).click();
+  const form = main(page).getByRole('form', { name: 'New script' });
+  await form.getByLabel('Title').fill('My new script');
+  await form.getByLabel('Message to the fan').fill('Hello there');
+  await form.getByRole('button', { name: 'Add step' }).click();
+  await form.getByLabel('Message to the fan').nth(1).fill('Paid part');
+  await form.getByRole('button', { name: 'Save' }).click();
+  await expect(form.getByRole('alert')).toHaveText('Every PPV needs a price between $0.01 and $1,000.');
+  await form.getByLabel('Price ($)').fill('12,50');
+  await form.getByRole('button', { name: 'Move up' }).nth(1).click();
+  await form.getByRole('button', { name: 'Save' }).click();
+  const card = main(page).locator('.script-card', { hasText: 'My new script' });
+  await expect(card.locator('summary')).toContainText('$12.50');
+  await card.locator('summary').click();
+  await expect(card.locator('.script-steps li').first()).toContainText('Paid part');
+  await card.getByRole('button', { name: 'Edit' }).click();
+  const edit = main(page).getByRole('form', { name: 'Edit' });
+  await edit.getByRole('button', { name: 'Remove' }).nth(1).click();
+  await edit.getByLabel('Title').fill('My edited script');
+  await edit.getByRole('button', { name: 'Save' }).click();
+  const edited = main(page).locator('.script-card', { hasText: 'My edited script' });
+  await edited.locator('summary').click();
+  await expect(edited.locator('.script-steps li')).toHaveCount(1);
+  await edited.getByRole('button', { name: 'Hide' }).click();
+  await expect(edited.locator('summary')).toContainText('hidden');
+
+  await visit(page, '/scripts?tab=word');
+  await main(page).getByRole('button', { name: 'New word' }).click();
+  const word = main(page).getByRole('form', { name: 'New word' });
+  await word.getByLabel('Word or phrase').fill('second word');
+  await word.getByRole('button', { name: 'Save' }).click();
+  const added = main(page).locator('#word-list li', { hasText: 'second word' });
+  await added.getByRole('button', { name: 'Hide' }).click();
+  await expect(added).toContainText('hidden');
+  await added.getByRole('button', { name: 'Show again' }).click();
+  await expect(added.getByRole('button', { name: 'Hide' })).toBeVisible();
+
+  // Chatter: sieht nur Eingeblendetes und kann nichts ändern, auch nicht über die API.
+  const ctx = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+  const cp = await ctx.newPage();
+  await cp.goto('/login');
+  await cp.locator('input').first().fill('chatter@test.local');
+  await cp.locator('input[type="password"]').fill(process.env.E2E_PASSWORD!);
+  await cp.locator('input[type="password"]').press('Enter');
+  await cp.waitForURL(u => !u.pathname.startsWith('/login'));
+  await cp.goto('/scripts');
+  await expect(cp.locator('[data-script="e1"]')).toBeVisible();
+  await expect(cp.locator('.script-card', { hasText: /hidden|My edited script/ })).toHaveCount(0);
+  await expect(cp.getByRole('button', { name: 'New script' })).toHaveCount(0);
+  const res = await cp.request.post('/api/scripts', { data: { action: 'script-active', id: 'e1', active: false } });
+  expect(res.status()).toBe(403);
+  await ctx.close();
+  expect(problems.list.filter(p => !p.includes('400'))).toEqual([]);
+  problems.list.length = 0; // die 400 der Preisprüfung ist gewollt
+});

@@ -385,3 +385,27 @@ details.card summary { cursor: pointer; }
 .report-form input[aria-invalid] { border-color: var(--red); }
 .report-card h3 { margin: 0; font-size: 15px; }
 .report-card p { margin: 6px 0; }
+
+/* Scripts */
+.script-bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; justify-content: space-between; margin-bottom: 14px; }
+.fan-name input { padding: 7px 10px; width: 220px; }
+.script-card h2 { margin: 0; }
+.script-card.archived, .word-list li.archived { opacity: .6; }
+.price-ladder { margin: 6px 0 0; color: var(--accent-soft); font-variant-numeric: tabular-nums; }
+.script-steps { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 8px; }
+.script-steps > li { background: var(--surface2); border-left: 3px solid var(--border); border-radius: 8px; padding: 10px 12px; }
+.script-steps > li[data-kind=ppv] { border-left-color: var(--accent); }
+.script-steps > li[data-kind=free] { border-left-color: var(--blue); }
+.script-steps > li[data-kind=aftercare] { border-left-color: var(--green); }
+.script-steps p { margin: 6px 0 0; }
+.script-text { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; }
+.script-text p { min-width: 0; overflow-wrap: anywhere; }
+.pill.step-ppv { background: rgba(200,169,106,.2); color: var(--accent-soft); }
+.pill.step-free { background: rgba(91,141,239,.15); color: var(--blue); }
+.pill.step-aftercare { background: rgba(52,201,122,.14); color: var(--green); }
+.guide-text { max-width: 760px; margin: 0 0 12px; }
+.step-edit { border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; margin: 0; display: grid; gap: 10px; min-width: 0; }
+.word-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 6px; }
+.word-list li { display: flex; flex-wrap: wrap; gap: 4px 12px; justify-content: space-between; background: var(--surface2); border-radius: 8px; padding: 8px 12px; }
+.word-list li.wide { grid-column: 1 / -1; }
+.check-hits { margin: 8px 0; padding-left: 18px; }
