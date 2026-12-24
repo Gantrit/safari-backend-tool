@@ -47,7 +47,7 @@ export default async function ShiftReports({ searchParams }: { searchParams: Pro
   const rate = (x: Totals) => (x.rate == null ? '—' : `${Math.round(x.rate * 100)} %`);
   const sum = totals(rows);
   const baseParams = { ...rangeQuery(range), c: creator ?? undefined, s: shift ? String(shift) : undefined };
-  const label = (by: string, key: string) => (by === 'creator_slug' ? nameOf.get(key) ?? key : by === 'shift' ? R.shift(key) : people.get(key) ?? key);
+  const label = (by: string, key: string) => (by === 'creator_slug' ? nameOf.get(key) ?? key : by === 'shift' ? R.shift(key, today) : people.get(key) ?? key);
   const groups = (['creator_slug', 'shift', ...(isAdmin ? ['created_by' as const] : [])] as const);
 
   return <>
@@ -56,10 +56,10 @@ export default async function ShiftReports({ searchParams }: { searchParams: Pro
       <div className="head-actions"><DateRangePicker base="/shift-reports" params={baseParams} range={range.key} fromDay={range.fromDay} toDay={range.toDay} today={today} lang={t.lang} /></div>
     </div>
     <details className="card" id="new-report" open={!isAdmin}><summary><h2>{R.add}</h2></summary>
-      <ShiftReportForm report={null} creators={active} today={today} lang={t.lang} suggest={suggestShift(now, APP_TZ)} /></details>
+      <ShiftReportForm report={null} creators={active} today={today} lang={t.lang} suggest={suggestShift(now)} /></details>
     <div className="filters">
       <FilterLinks base="/shift-reports" param="c" current={creator ?? ''} params={baseParams} options={[{ value: '', label: R.allCreators }, ...roster.filter(c => c.active || c.slug === creator).map(c => ({ value: c.slug, label: c.name }))]} />
-      <FilterLinks base="/shift-reports" param="s" current={shift ? String(shift) : ''} params={baseParams} options={[{ value: '', label: R.allShifts }, ...SHIFTS.map(s => ({ value: String(s), label: R.shift(s) }))]} />
+      <FilterLinks base="/shift-reports" param="s" current={shift ? String(shift) : ''} params={baseParams} options={[{ value: '', label: R.allShifts }, ...SHIFTS.map(s => ({ value: String(s), label: R.shift(s, today) }))]} />
     </div>
 
     <section className="kpis">
@@ -86,7 +86,7 @@ export default async function ShiftReports({ searchParams }: { searchParams: Pro
       {rows.length === 0 && <p className="card muted" data-empty="1">{R.none}</p>}
       {rows.map(r => <article key={r.id} className="card report-card" data-report={r.id}>
         <div className="row spread">
-          <h3>{nameOf.get(r.creator_slug) ?? r.creator_slug} <span className="muted small">{fmtWeekday(t.lang, r.day)} · {R.shift(r.shift)}{isAdmin && ` · ${R.writtenBy(people.get(r.created_by) ?? r.created_by)}`}</span></h3>
+          <h3>{nameOf.get(r.creator_slug) ?? r.creator_slug} <span className="muted small">{fmtWeekday(t.lang, r.day)} · {R.shift(r.shift, r.day)}{isAdmin && ` · ${R.writtenBy(people.get(r.created_by) ?? r.created_by)}`}</span></h3>
           <strong>{money(r.gross)} <span className="muted small">{R.kpis.net} {money(r.net)}</span></strong>
         </div>
         <p className="small muted">{R.kpis.ppv}: {num(r.ppvs_unlocked)} / {num(r.ppvs_sent)} · {R.kpis.replies}: {num(r.mm_replies)} · {R.kpis.engagements}: {num(r.chat_engagements)}</p>

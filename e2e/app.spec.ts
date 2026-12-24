@@ -602,6 +602,9 @@ test('Checklists: day navigation, tick and untick, edit the list', async ({ page
   await clickAndWait(page, nav.getByRole('link', { name: 'Today', exact: true }), 'checklists → today');
   test.skip(!mock, 'writes data: mock only');
 
+  // Fester Kalendertag: zwischen 23 und 24 Uhr ist „Today“ im Winter schon der nächste Schichttag, die Testdaten liegen auf dem Kalendertag.
+  const berlinDay = (at: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin' }).format(at);
+  await visit(page, `/checklists?d=${berlinDay(Date.now())}`);
   const start = main(page).locator('[data-section="start"]');
   await start.getByLabel('Open chats checked').check();
   await expect(start.locator('summary .pill')).toHaveText('1/1');
@@ -629,8 +632,8 @@ test('Checklists: day navigation, tick and untick, edit the list', async ({ page
   await expect(main(page).locator('[data-section="once"]').getByLabel('Feed posts checked')).toBeVisible();
   await main(page).locator('#edit-list li', { hasText: 'Feed posts checked' }).getByRole('button', { name: 'Hide' }).click();
   await expect(main(page).locator('[data-section="once"]').getByLabel('Feed posts checked')).toHaveCount(0);
-  // Morgen: noch nicht abhakbar
-  await clickAndWait(page, nav.getByRole('link', { name: 'Day after', exact: true }), 'checklists → tomorrow');
+  // Künftiger Tag: noch nicht abhakbar
+  await visit(page, `/checklists?d=${berlinDay(Date.now() + 2 * 86_400_000)}`);
   await expect(main(page).locator('[data-section="start"]').getByLabel('Open chats checked')).toBeDisabled();
   // Chatter-Liste mit Stand pro Person
   await clickAndWait(page, main(page).locator('.filters a', { hasText: 'Chatter list' }), 'checklists → chatter list');

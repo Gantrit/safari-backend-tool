@@ -2,8 +2,9 @@ import { NextResponse } from 'next/server';
 import { guard, readJson } from '@/lib/api-guard';
 import { createAdminClient } from '@/lib/supabase/server';
 import { cleanItemInput, isSection, type ChecklistItem } from '@/lib/checklists';
+import { shiftAt } from '@/lib/shift-reports';
 import { isDay } from '@/lib/mass-plan';
-import { dayKey, requestTime } from '@/lib/data';
+import { requestTime } from '@/lib/data';
 
 const bad = (error: string, status = 400) => NextResponse.json({ error }, { status });
 const isId = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f-]{1,40}$/i.test(v);
@@ -24,7 +25,7 @@ export async function POST(request: Request) {
       if (!isId(body.item) || !isSection(body.section) || !isDay(body.day)) return bad('Invalid request');
       const subject = typeof body.subject === 'string' ? body.subject : '';
       if (!/^\d{0,19}$/.test(subject)) return bad('Invalid request');
-      if (body.day > dayKey(requestTime())) return bad('This day has not started yet');
+      if (body.day > shiftAt(requestTime()).day) return bad('This day has not started yet');
       const { data } = await db.from('bt_checklist_items').select('id, audience, sections, title, per_chatter, active').eq('id', body.item).maybeSingle();
       const item = data as ChecklistItem | null;
       if (!item) return bad('Not found', 404);
