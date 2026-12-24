@@ -80,8 +80,9 @@ aus der OnlyMonsters-API; OnlyFans wird nie direkt angesprochen.
   Die Punkte stehen in der Datenbank und werden unter „Edit list“ gepflegt (interne Abläufe gehören nicht in dieses öffentliche Repo).
   Ausblenden statt löschen; Tage mit Haken behalten den Wortlaut von damals. Logik `lib/checklists.ts`, Tests `tests/checklists.test.ts`.
 - **Shift Reports** (`/shift-reports`, unter Work, Migration 012): ein Report pro Tag, Shift, Creator und Person im kompakten Format
-  (Gross, Net, MM-Antworten, Chat Engagements, PPVs gesendet/gekauft, What we need, Buyers, Other notes). Shifts in Berliner Zeit:
-  1 = 0–8, 2 = 8–16, 3 = 16–24 Uhr (`SHIFT_HOURS`); das Formular schlägt die passende Shift vor. Leeres Net = 80 % von Gross, andere leere
+  (Gross, Net, MM-Antworten, Chat Engagements, PPVs gesendet/gekauft, What we need, Buyers, Other notes). Shifts sind fest nach philippinischer
+  Zeit (6–14, 14–22, 22–6 Uhr), in Berlin also im Winter 23–7, 7–15, 15–23 und im Sommer 0–8, 8–16, 16–24 Uhr (`shiftHours`). Shift 1 zählt
+  zu dem Tag, an dem sie endet; auch die Checklisten wechseln den Tag mit Beginn von Shift 1. Das Formular schlägt die passende Shift vor. Leeres Net = 80 % von Gross, andere leere
   Zahlen bleiben „—“. Kalender (Standard 7 Tage), Filter Creator/Shift, Summen nach Creator, Shift und Person. Chatter sehen und ändern nur
   eigene Reports. Logik `lib/shift-reports.ts`, Tests `tests/shift-reports.test.ts`.
 - **Mass Messages**: Mass Messages und Priority-Kampagnen aus OnlyMonsters (`bt_mass_messages`), gesendet → gesehen → gekauft,

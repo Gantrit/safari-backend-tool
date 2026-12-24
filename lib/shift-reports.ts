@@ -2,15 +2,28 @@
 import { isDay } from './mass-plan.ts';
 
 export const SHIFTS = [1, 2, 3] as const;
-// Drei Schichten à 8 Stunden, Berliner Zeit: 1 = 0–8, 2 = 8–16, 3 = 16–24 Uhr.
-export const SHIFT_HOURS: Record<number, string> = { 1: '00–08', 2: '08–16', 3: '16–24' };
+// Drei Schichten à 8 Stunden, fest nach philippinischer Zeit (6–14, 14–22, 22–6 Uhr, UTC+8 ohne Sommerzeit). In Berlin sind das
+// im Winter 23–7, 7–15, 15–23 Uhr und im Sommer 0–8, 8–16, 16–24 Uhr. Ein Schichttag beginnt mit Shift 1, also um 22 Uhr UTC;
+// Shift 1 zählt damit immer zu dem Tag, an dem sie endet.
+const HOUR = 3_600_000;
+const DAY_OFFSET = 2 * HOUR;
+
+export function shiftAt(now: number): { day: string; shift: number } {
+  const at = new Date(now + DAY_OFFSET);
+  return { day: at.toISOString().slice(0, 10), shift: Math.floor(at.getUTCHours() / 8) + 1 };
+}
 
 /** Vorschlag für einen neuen Report. In der ersten Stunde einer Schicht wird meist noch der Report der vorigen geschrieben. */
-export function suggestShift(now: number, tz: string): { day: string; shift: number } {
-  const at = new Date(now - 3_600_000);
-  const hour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', hourCycle: 'h23' }).format(at));
-  return { day: new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(at), shift: Math.floor(hour / 8) + 1 };
+export const suggestShift = (now: number) => shiftAt(now - HOUR);
+
+/** Uhrzeiten einer Schicht in Berliner Zeit, z. B. „23–07“. */
+export function shiftHours(shift: number, day: string, tz = 'Europe/Berlin') {
+  const start = Date.parse(`${day}T00:00:00Z`) - DAY_OFFSET + (shift - 1) * 8 * HOUR;
+  const hour = (at: number) => new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', hourCycle: 'h23' }).format(at);
+  const end = hour(start + 8 * HOUR);
+  return `${hour(start)}–${end === '00' ? '24' : end}`;
 }
+
 // OnlyFans behält 20 %: Vorschlag für Net, im Formular überschreibbar.
 export const NET_SHARE = 0.8;
 
