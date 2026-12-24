@@ -6,18 +6,20 @@
 export type TeamRole = 'admin' | 'chatter';
 export const ROLES: TeamRole[] = ['admin', 'chatter'];
 
-export type PageKey = 'insights' | 'alerts' | 'overview' | 'subs' | 'welcome' | 'fans' | 'messages' | 'revenue' | 'chatter' | 'traffic' | 'notes' | 'creators' | 'massplan' | 'spenders';
-export const PAGES: PageKey[] = ['insights', 'alerts', 'spenders', 'notes', 'creators', 'massplan', 'overview', 'subs', 'welcome', 'fans', 'messages', 'revenue', 'chatter', 'traffic'];
+export type PageKey = 'insights' | 'alerts' | 'overview' | 'subs' | 'welcome' | 'fans' | 'messages' | 'revenue' | 'chatter' | 'traffic' | 'notes' | 'creators' | 'massplan' | 'spenders' | 'checklists' | 'shiftreports';
+export const PAGES: PageKey[] = ['insights', 'alerts', 'checklists', 'shiftreports', 'spenders', 'notes', 'creators', 'massplan', 'overview', 'subs', 'welcome', 'fans', 'messages', 'revenue', 'chatter', 'traffic'];
 export const PAGE_PATH: Record<PageKey, string> = {
   insights: '/insights', alerts: '/alerts', overview: '/', subs: '/subs', welcome: '/welcome', fans: '/fans', messages: '/messages',
   revenue: '/revenue', chatter: '/chatter', traffic: '/traffic', notes: '/notes', creators: '/creators', massplan: '/mass-plan', spenders: '/spenders',
+  checklists: '/checklists', shiftreports: '/shift-reports',
 };
 export const DEFAULT_PAGES: Record<TeamRole, PageKey[]> = {
   admin: PAGES,
   // Chatter: Alarme, Notizen und Fan-Prioritätenliste sind ihre Arbeitslisten; Insights/Umsatz bleiben beim Admin.
   // Creator-Tab (Fan-Notizen) und MM-Plan (Tan 15.12.) gehören ebenfalls zur Arbeit der Chatter.
   // Top Spenders (Tan 16.12.): wer heute am meisten ausgab und ob seine Notizen vollständig sind.
-  chatter: ['alerts', 'spenders', 'notes', 'creators', 'massplan', 'overview', 'subs', 'welcome', 'fans', 'chatter'],
+  // Checklisten und Shift Reports (24.12.): Chatter sehen dort nur ihre eigenen Einträge.
+  chatter: ['alerts', 'checklists', 'shiftreports', 'spenders', 'notes', 'creators', 'massplan', 'overview', 'subs', 'welcome', 'fans', 'chatter'],
 };
 
 export type Access = { role: TeamRole; pages: string[] | null };

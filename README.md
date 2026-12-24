@@ -14,8 +14,8 @@ aus der OnlyMonsters-API; OnlyFans wird nie direkt angesprochen.
   Auth-Konten werden mit dem Social Tracker geteilt: ein neues Passwort gilt dort auch; Konten werden nie gelöscht.
   Settings → **Creators**: Creator ausblenden (`bt_creators.archived`, z. B. Alanna seit 15.12.2026); Daten bleiben, Sync überspringt sie.
   Creator, die OnlyMonsters nicht mehr liefert, setzt der Sync auf `active = false`.
-- **Settings** (nur Admin): Leute per E-Mail einladen, Rolle setzen, Seiten pro Person freischalten (Chatter-Standard: Overview, New Subs,
-  Welcome, Chatters; Traffic per Häkchen), Zugang entziehen/wiedergeben, entfernen. Regeln in `lib/access.ts`: niemand sperrt sich selbst,
+- **Settings** (nur Admin): Leute per E-Mail einladen, Rolle setzen, Seiten pro Person freischalten (Chatter-Standard in `lib/access.ts`, u. a. Checklists
+  und Shift Reports; Traffic per Häkchen), Zugang entziehen/wiedergeben, entfernen. Regeln in `lib/access.ts`: niemand sperrt sich selbst,
   mindestens ein aktiver Admin bleibt. Einladung = Supabase-Invite (Link landet über `/auth/callback` auf `/login`, das die Sitzung aus dem
   `#access_token` setzt); hat die Person schon ein Konto (Social Tracker), bekommt sie stattdessen einen Login-Link. Auth-Konten werden nie gelöscht.
 - **Dashboard**: neue Subs, Rückkehrer, Umsatz, Sales (PPV), Ø Sale, Trinkgeld und Welcome-Antwortquote pro Creator; Verlauf pro Tag
@@ -74,6 +74,16 @@ aus der OnlyMonsters-API; OnlyFans wird nie direkt angesprochen.
   oder von Hand verknüpft) und zeigt gesendet / View-Rate / Käufe / Umsatz; nicht geplante OM-Mass-Messages stehen darunter.
   Import aus Google Sheets per Kopieren/Einfügen (Spalten an der Überschrift erkannt), „Vorwoche kopieren“. Logik `lib/mass-plan.ts`,
   Tests `tests/mass-plan.test.ts`.
+- **Checklists** (`/checklists`, unter Work, Migration 012): Tages-Checklisten zum Abhaken in vier Abschnitten (Start, Mitte, Ende der Schicht,
+  einmal am Tag). Manager-Liste: eine gemeinsame pro Tag (nur Admin) mit Stat-Check je Chatter und den Zahlen aus `bt_chatter_daily`
+  (Antwortzeit, Umsatz, PPV-Unlock-Rate; bewusst ohne Zielwerte). Chatter-Liste: jede Person hakt für sich ab, Admin sieht den Stand pro Person.
+  Die Punkte stehen in der Datenbank und werden unter „Edit list“ gepflegt (interne Abläufe gehören nicht in dieses öffentliche Repo).
+  Ausblenden statt löschen; Tage mit Haken behalten den Wortlaut von damals. Logik `lib/checklists.ts`, Tests `tests/checklists.test.ts`.
+- **Shift Reports** (`/shift-reports`, unter Work, Migration 012): ein Report pro Tag, Shift, Creator und Person im kompakten Format
+  (Gross, Net, MM-Antworten, Chat Engagements, PPVs gesendet/gekauft, What we need, Buyers, Other notes). Shifts in Berliner Zeit:
+  1 = 0–8, 2 = 8–16, 3 = 16–24 Uhr (`SHIFT_HOURS`); das Formular schlägt die passende Shift vor. Leeres Net = 80 % von Gross, andere leere
+  Zahlen bleiben „—“. Kalender (Standard 7 Tage), Filter Creator/Shift, Summen nach Creator, Shift und Person. Chatter sehen und ändern nur
+  eigene Reports. Logik `lib/shift-reports.ts`, Tests `tests/shift-reports.test.ts`.
 - **Mass Messages**: Mass Messages und Priority-Kampagnen aus OnlyMonsters (`bt_mass_messages`), gesendet → gesehen → gekauft,
   Ranking nach Umsatz/Kaufquote/View-Rate/schwächste, wochenweise je Creator.
 - **Revenue & Conversion**: Umsatz nach Quelle × neue/alte Subs (neu = erstes Abo ≤ 30 Tage vor der Zahlung), Top-Spender,
@@ -118,7 +128,7 @@ die Follow-ups nach der Welcome-Message, Mass Messages (45 Tage), aktive Fans, d
 Supabase läuft im Projekt des Social Trackers mit (Free-Plan erlaubt nur 2 aktive Projekte;
 das To-Do-Projekt ist pausiert). Alle Tabellen und Funktionen tragen das Präfix `bt_`.
 
-1. **Supabase (Social-Tracker-Projekt)** → SQL Editor → die Dateien in `supabase/migrations/` der Reihe nach ausführen (001, 002, …). 001–010 sind eingespielt (009 = Benutzername/Creator ausblenden, 010 = Creator-Roster/MM-Plan, beide 15.12.2026); 001–006 waren (005 = Insights/Alarme am 05.12.2026, 006 = Fan-Aktivität in `bt_fan_summary` am 06.12.2026).
+1. **Supabase (Social-Tracker-Projekt)** → SQL Editor → die Dateien in `supabase/migrations/` der Reihe nach ausführen (001, 002, …). 001–012 sind eingespielt (012 = Checklisten/Shift Reports am 24.12.2026, 009 = Benutzername/Creator ausblenden, 010 = Creator-Roster/MM-Plan, beide 15.12.2026); 001–006 waren (005 = Insights/Alarme am 05.12.2026, 006 = Fan-Aktivität in `bt_fan_summary` am 06.12.2026).
    (bereits eingespielt am 03.12.2026).
 2. Team eintragen (Admins aus dem Tracker sind schon drin):
    ```sql

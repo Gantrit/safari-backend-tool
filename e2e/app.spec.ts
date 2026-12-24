@@ -7,6 +7,7 @@ test.skip(!hasLogin, 'E2E_EMAIL / E2E_PASSWORD not set');
 const PAGES = [
   { path: '/insights', nav: 'Insights', refresh: true },
   { path: '/alerts', nav: 'Alerts', refresh: true },
+  { path: '/shift-reports', nav: 'Shift Reports', refresh: false },
   { path: '/spenders', nav: 'Top Spenders', refresh: true },
   { path: '/fans', nav: 'Fan Priority', refresh: true },
   { path: '/notes', nav: 'Notes', refresh: true },
@@ -590,4 +591,92 @@ test('MM Plan: plan a message, track the sent one, approve the week, import from
   await expect(main(page).locator('.mm-grid')).toContainText('Good morning babe');
   await visit(page, `/mass-plan?w=${yesterday}`);
   await expect(main(page).locator('tr[data-creator="alpha"] .pill')).toHaveText('Approved');
+});
+
+// ---------- Checklisten und Shift Reports (24.12.) ----------
+test('Checklists: day navigation, tick and untick, edit the list', async ({ page }) => {
+  await visit(page, '/checklists');
+  await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Checklists', exact: true })).toHaveAttribute('aria-current', 'page');
+  const nav = main(page).locator('.week-nav .segmented');
+  await clickAndWait(page, nav.getByRole('link', { name: 'Day before', exact: true }), 'checklists → day before');
+  await clickAndWait(page, nav.getByRole('link', { name: 'Today', exact: true }), 'checklists → today');
+  test.skip(!mock, 'writes data: mock only');
+
+  const start = main(page).locator('[data-section="start"]');
+  await start.getByLabel('Open chats checked').check();
+  await expect(start.locator('summary .pill')).toHaveText('1/1');
+  await expect(main(page).locator('[data-section="mid"] summary .pill')).toHaveText('0/1');
+  await expect(main(page).locator('#day-progress')).toContainText('1 of 5 done');
+  await page.reload();
+  await settled(page);
+  await start.locator('summary').click();
+  await expect(start.locator('li')).toContainText('by Test Admin');
+  await start.getByLabel('Open chats checked').uncheck();
+  await expect(main(page).locator('#day-progress')).toContainText('0 of 5 done');
+  // Stat-Check: eine Zeile pro Chatter, Zahlen darunter
+  await main(page).locator('[data-section="once"]').getByLabel(/Stat check.*Chatter One/).check();
+  await expect(main(page).locator('[data-section="once"] summary .pill')).toHaveText('1/2');
+  await expect(main(page).locator('#stat-check tbody tr', { hasText: 'Chatter One' })).toContainText('25 %');
+
+  // Punkt anlegen, ausblenden
+  await main(page).locator('#edit-list > summary').click();
+  await main(page).getByRole('button', { name: 'Add item' }).click();
+  const form = main(page).getByRole('form', { name: 'Add item' });
+  await form.getByLabel('Item', { exact: true }).fill('Feed posts checked');
+  for (const s of ['Start of shift', 'Middle of shift', 'End of shift']) await form.getByLabel(s).uncheck();
+  await form.getByLabel('Once a day').check();
+  await form.getByRole('button', { name: 'Save' }).click();
+  await expect(main(page).locator('[data-section="once"]').getByLabel('Feed posts checked')).toBeVisible();
+  await main(page).locator('#edit-list li', { hasText: 'Feed posts checked' }).getByRole('button', { name: 'Hide' }).click();
+  await expect(main(page).locator('[data-section="once"]').getByLabel('Feed posts checked')).toHaveCount(0);
+  // Morgen: noch nicht abhakbar
+  await clickAndWait(page, nav.getByRole('link', { name: 'Day after', exact: true }), 'checklists → tomorrow');
+  await expect(main(page).locator('[data-section="start"]').getByLabel('Open chats checked')).toBeDisabled();
+  // Chatter-Liste mit Stand pro Person
+  await clickAndWait(page, main(page).locator('.filters a', { hasText: 'Chatter list' }), 'checklists → chatter list');
+  await expect(main(page).locator('#chatter-progress tr[data-person="chatter@test.local"]')).toContainText('0/1');
+});
+
+test('Shift Reports: write, duplicate is refused, edit, filter, delete', async ({ page, problems }) => {
+  test.skip(!mock, 'writes data: mock only');
+  await visit(page, '/shift-reports');
+  await main(page).locator('#new-report > summary').click();
+  const form = main(page).getByRole('form', { name: 'New report' });
+  const fill = async () => {
+    await form.locator('select').first().selectOption('2');
+    await form.locator('select').nth(1).selectOption({ label: 'Alpha' });
+    await form.getByLabel('Gross texting & tips ($)').fill('1.250,50');
+    await form.getByLabel('PPVs sent').fill('20');
+    await form.getByLabel('PPVs unlocked').fill('30');
+    await form.getByLabel('What we need').fill('New lingerie set');
+    await form.getByRole('button', { name: 'Save report' }).click();
+  };
+  await fill();
+  await expect(form.getByRole('alert')).toHaveText('PPVs unlocked cannot be more than PPVs sent.');
+  await form.getByLabel('PPVs unlocked').fill('5');
+  await form.getByRole('button', { name: 'Save report' }).click();
+  await expect(form.getByRole('status')).toHaveText('Report saved');
+  const card = main(page).locator('.report-card', { hasText: 'New lingerie set' });
+  await expect(card).toContainText('$1,251');
+  await expect(card).toContainText('$1,000'); // Net = 80 %
+  await expect(card).toContainText('MM replies: —');
+  await fill();
+  await form.getByLabel('PPVs unlocked').fill('5');
+  await form.getByRole('button', { name: 'Save report' }).click();
+  await expect(form.getByRole('alert')).toContainText('You already wrote a report');
+  // Genau diese drei Ablehnungen sind gewollt (zweimal ungültige PPV-Zahl, einmal doppelt); der Browser meldet sie als Konsolenfehler.
+  expect(problems.list.map(p => p.match(/status of (\d+)/)?.[1])).toEqual(['400', '400', '409']);
+  problems.list.length = 0;
+  await card.getByRole('button', { name: 'Edit' }).click();
+  const edit = main(page).getByRole('form', { name: 'Edit' });
+  await edit.getByLabel('Other notes').fill('Mike is back');
+  await edit.getByRole('button', { name: 'Save report' }).click();
+  await expect(card).toContainText('Mike is back');
+  await clickAndWait(page, main(page).locator('.filters a', { hasText: 'Charlie' }), 'reports → Charlie');
+  await expect(card).toHaveCount(0);
+  await expect(main(page).locator('.report-card')).toHaveCount(1);
+  await visit(page, '/shift-reports');
+  await card.getByRole('button', { name: 'Delete' }).click();
+  await card.getByRole('button', { name: 'Delete this report?' }).click();
+  await expect(card).toHaveCount(0);
 });
