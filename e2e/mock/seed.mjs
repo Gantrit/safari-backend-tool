@@ -96,6 +96,20 @@ export function seed() {
     bt_shift_reports: [
       { id: 'd1', day: berlinDay(now - 86_400_000), shift: 1, creator_slug: 'charlie', gross: 200, net: 160, mm_replies: 5, chat_engagements: null, ppvs_sent: 10, ppvs_unlocked: 4, needs: 'More voice notes', buyers: 'fan5030', notes: '', created_by: 'admin@test.local', created_at: iso(now - 80_000_000), updated_by: 'admin@test.local', updated_at: iso(now - 80_000_000) },
     ],
+    // Scripts-Modul (erfunden)
+    bt_scripts: [
+      { id: 'e1', title: 'Test evening', category: 'sales', creator_slug: null, language: 'en', setting: 'Test room', sort: 10, active: true, steps: [
+        { kind: 'text', message: 'Hey {name}, how was your day?', media: '', duration: '', price: null },
+        { kind: 'ppv', message: 'First test video', media: 'Test clip 1', duration: '1 min', price: 10 },
+        { kind: 'ppv', message: 'Second test video with a testword', media: 'Test clip 2', duration: '2 min', price: 25 }] },
+      { id: 'e2', title: 'Test welcome', category: 'welcome', creator_slug: 'alpha', language: 'de', setting: '', sort: 20, active: true, steps: [{ kind: 'text', message: 'Hallo {name}', media: '', duration: '', price: null }] },
+      { id: 'e3', title: 'Test hidden', category: 'sales', creator_slug: null, language: 'en', setting: '', sort: 30, active: false, steps: [{ kind: 'text', message: 'Old', media: '', duration: '', price: null }] },
+    ],
+    bt_script_entries: [
+      { id: 'f1', kind: 'reply', title: 'Too expensive', body: 'No problem {name}, take your time.\n\nWhat would suit you better?', language: 'en', sort: 10, active: true },
+      { id: 'f2', kind: 'guide', title: 'How to start', body: 'Say hello first.', language: 'en', sort: 10, active: true },
+      { id: 'f3', kind: 'word', title: 'testword', body: 'Only for the test', language: 'en', sort: 10, active: true },
+    ],
     bt_fan_notes: [
       { id: 'a1', om_account_id: 101, fan_id: '5002', source: 'ai', om_note_id: null, title: 'AI summary', note: 'Name: Mike\nJob: Nurse\n\nLikes gym pics.', summary: 'Regular buyer, likes gym pics.', fields: [{ label: 'Name', value: 'Mike' }, { label: 'Job', value: 'Nurse' }, { label: 'Avoid', value: '' }], pinned: false, created_by: 'admin@test.local', message_count: 42, created_at: iso(now - 3_600_000), updated_at: iso(now - 3_600_000), collected_at: iso(now - 3_600_000) },
       { id: 'o1', om_account_id: 101, fan_id: '5002', source: 'om', om_note_id: 'n7', title: 'Likes', note: 'Feet, gym pics', summary: null, fields: null, pinned: true, created_by: null, message_count: null, created_at: iso(now - 2 * 86_400_000), updated_at: iso(now - 2 * 86_400_000), collected_at: iso(now - 86_400_000) },

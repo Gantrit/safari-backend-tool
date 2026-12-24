@@ -84,6 +84,12 @@ aus der OnlyMonsters-API; OnlyFans wird nie direkt angesprochen.
   1 = 0–8, 2 = 8–16, 3 = 16–24 Uhr (`SHIFT_HOURS`); das Formular schlägt die passende Shift vor. Leeres Net = 80 % von Gross, andere leere
   Zahlen bleiben „—“. Kalender (Standard 7 Tage), Filter Creator/Shift, Summen nach Creator, Shift und Person. Chatter sehen und ändern nur
   eigene Reports. Logik `lib/shift-reports.ts`, Tests `tests/shift-reports.test.ts`.
+- **Scripts** (`/scripts`, unter Work, Migration 013): vier Bereiche. *Scripts*: Verkaufs-Scripts als Schritte (Text, gratis Medien, PPV, Aftercare)
+  mit Preisleiter, Shotlist und Kopier-Button; `{name}` wird durch den eingegebenen Fan-Namen ersetzt oder entfällt. Filter Kategorie, Creator
+  (zeigt auch Scripts für alle), Sprache, Suche. *Replies*: Antworten auf Einwände, mehrere Versionen pro Situation. *Playbook*: Leitfaden-Kapitel.
+  *Word check*: Text gegen die Wortliste prüfen (im Browser, nichts wird gespeichert); Treffer stehen auch an den Scripts. Alle im Team lesen,
+  nur Admins legen an, bearbeiten und blenden aus. Inhalte stehen nur in der Datenbank (`bt_scripts`, `bt_script_entries`), nie in diesem
+  öffentlichen Repo. Logik `lib/scripts.ts`, Tests `tests/scripts.test.ts`.
 - **Mass Messages**: Mass Messages und Priority-Kampagnen aus OnlyMonsters (`bt_mass_messages`), gesendet → gesehen → gekauft,
   Ranking nach Umsatz/Kaufquote/View-Rate/schwächste, wochenweise je Creator.
 - **Revenue & Conversion**: Umsatz nach Quelle × neue/alte Subs (neu = erstes Abo ≤ 30 Tage vor der Zahlung), Top-Spender,
