@@ -4,12 +4,13 @@ import { FilterLinks } from '@/components/filters';
 import { LocalTime } from '@/components/local-time';
 import { NavLink } from '@/components/nav-pending';
 import { createAdminClient, createClient } from '@/lib/supabase/server';
-import { dayKey, pct, requestTime } from '@/lib/data';
+import { pct, requestTime } from '@/lib/data';
 import { getT } from '@/lib/i18n-server';
 import { shiftDict } from '@/lib/i18n-shift';
 import { fmtDuration, fmtMoney, fmtNum, fmtWeekday } from '@/lib/i18n';
 import { hrefWith } from '@/lib/url';
 import { addDays, isDay } from '@/lib/mass-plan';
+import { shiftAt, shiftHours } from '@/lib/shift-reports';
 import { buildDay, progress, type Audience, type ChecklistItem, type Mark } from '@/lib/checklists';
 
 export const dynamic = 'force-dynamic';
@@ -23,7 +24,8 @@ export default async function Checklists({ searchParams }: { searchParams: Promi
   const [member, t, params] = await Promise.all([requirePage('checklists'), getT(), searchParams]);
   const C = shiftDict(t.lang).check;
   const isAdmin = member.role === 'admin';
-  const today = dayKey(requestTime());
+  // Schichttag: Shift 1 beginnt im Winter schon um 23 Uhr und gehört zur Liste des nächsten Tages.
+  const today = shiftAt(requestTime()).day;
   const day = isDay(params.d) ? params.d : today;
   const audience: Audience = isAdmin && params.list !== 'chatter' ? 'manager' : 'chatter';
   const db = await createClient();
@@ -71,7 +73,7 @@ export default async function Checklists({ searchParams }: { searchParams: Promi
 
   return <>
     <div className="page-head">
-      <div><h1>{C.title}</h1><p className="muted small">{C.intro}</p></div>
+      <div><h1>{C.title}</h1><p className="muted small">{C.intro} {C.dayStart(shiftHours(1, day).slice(0, 2))}</p></div>
       <div className="head-actions"><div className="week-nav">
         <div className="segmented">
           <NavLink href={href(addDays(day, -1))}><span aria-hidden="true">←</span><span className="sr-only">{C.prevDay}</span></NavLink>

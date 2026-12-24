@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanReportInput, groupTotals, parseNumber, suggestNet, suggestShift, totals, type ShiftReport } from '../lib/shift-reports.ts';
+import { cleanReportInput, groupTotals, parseNumber, shiftAt, shiftHours, suggestNet, suggestShift, totals, type ShiftReport } from '../lib/shift-reports.ts';
 
 const today = '2026-12-24';
 const base = { day: today, shift: '2', creator_slug: 'alpha', gross: '100' };
@@ -57,11 +57,23 @@ test('groups: models by revenue, shifts in order', () => {
 
 test('net suggestion is 80 percent', () => assert.equal(suggestNet(99.99), 79.99));
 
-test('suggested shift: running shift, first hour still offers the previous one', () => {
-  const at = (iso: string) => suggestShift(Date.parse(iso), 'Europe/Berlin');
-  assert.deepEqual(at('2026-12-24T09:30:00Z'), { day: '2026-12-24', shift: 2 }); // 10:30
-  assert.deepEqual(at('2026-12-24T15:10:00Z'), { day: '2026-12-24', shift: 2 }); // 16:10
-  assert.deepEqual(at('2026-12-24T16:00:00Z'), { day: '2026-12-24', shift: 3 }); // 17:00
-  assert.deepEqual(at('2026-12-24T23:20:00Z'), { day: '2026-12-24', shift: 3 }); // 0:20 am 25.
-  assert.deepEqual(at('2026-07-01T23:30:00Z'), { day: '2026-07-02', shift: 1 }); // Sommerzeit, 1:30
+test('shift times: fixed in Manila time, Berlin hours follow winter and summer time', () => {
+  assert.deepEqual([1, 2, 3].map(n => shiftHours(n, '2026-12-24')), ['23–07', '07–15', '15–23']);
+  assert.deepEqual([1, 2, 3].map(n => shiftHours(n, '2026-07-01')), ['00–08', '08–16', '16–24']);
+});
+
+test('a shift that starts at 23:00 in winter counts for the next day', () => {
+  assert.deepEqual(shiftAt(Date.parse('2026-12-24T21:59:00Z')), { day: '2026-12-24', shift: 3 }); // 22:59
+  assert.deepEqual(shiftAt(Date.parse('2026-12-24T22:00:00Z')), { day: '2026-12-25', shift: 1 }); // 23:00
+  assert.deepEqual(shiftAt(Date.parse('2026-12-25T05:59:00Z')), { day: '2026-12-25', shift: 1 }); // 6:59
+  assert.deepEqual(shiftAt(Date.parse('2026-12-25T06:00:00Z')), { day: '2026-12-25', shift: 2 }); // 7:00
+  assert.deepEqual(shiftAt(Date.parse('2026-07-01T21:59:00Z')), { day: '2026-07-01', shift: 3 }); // Sommer, 23:59
+  assert.deepEqual(shiftAt(Date.parse('2026-07-01T22:00:00Z')), { day: '2026-07-02', shift: 1 }); // Sommer, 0:00
+});
+
+test('suggested shift: first hour still offers the previous shift', () => {
+  const at = (iso: string) => suggestShift(Date.parse(iso));
+  assert.deepEqual(at('2026-12-24T14:30:00Z'), { day: '2026-12-24', shift: 2 }); // 15:30
+  assert.deepEqual(at('2026-12-24T22:30:00Z'), { day: '2026-12-24', shift: 3 }); // 23:30
+  assert.deepEqual(at('2026-12-25T06:10:00Z'), { day: '2026-12-25', shift: 1 }); // 7:10
 });

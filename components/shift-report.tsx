@@ -56,7 +56,7 @@ export function ShiftReportForm({ report, creators, today, lang, suggest, onDone
     <div className="report-grid">
       <label>{R.fields.day}<input type="date" value={v.day} max={today} required aria-invalid={invalid('day')} title={R.dayHint} onChange={e => set('day', e.target.value)} /></label>
       <label>{R.fields.shift}<select value={v.shift} required onChange={e => set('shift', e.target.value)}>
-        <option value="">{R.choose}</option>{SHIFTS.map(s => <option key={s} value={s}>{R.shift(s)}</option>)}</select></label>
+        <option value="">{R.choose}</option>{SHIFTS.map(s => <option key={s} value={s}>{R.shift(s, v.day || today)}</option>)}</select></label>
       <label>{R.fields.creator_slug}<select value={v.creator_slug} required onChange={e => set('creator_slug', e.target.value)}>
         <option value="">{R.choose}</option>{creators.map(c => <option key={c.slug} value={c.slug}>{c.name}</option>)}</select></label>
       {[...MONEY_FIELDS, ...COUNT_FIELDS].map(f => <label key={f}>{R.fields[f]}

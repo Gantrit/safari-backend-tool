@@ -1,7 +1,7 @@
 // Mass-Message-Plan: reine Logik ohne Datenbank (getestet in tests/mass-plan.test.ts).
 // Regeln aus Tans Backend-Übersicht (15.12.2026): 3 MMs pro Creator und Tag, Mo–So; Typ Audio / Bild + Text / Video + Text
 // oder Eyecatcher (nur Bild, nur Audio, „HEYYY“, GIF, Emoji); Instruction konkret (Outfit, Ort, Ablauf, Tageszeit), bei Videos Länge.
-// Plan der kommenden Woche geht sonntags raus (Nina donnerstags), Marian erstellt, Tan gibt frei.
+// Plan der kommenden Woche geht sonntags raus (Nina donnerstags), Admin gibt frei.
 
 export const MM_PER_DAY = 3;
 export const KINDS = ['audio', 'picture', 'video', 'eyecatcher'] as const;
