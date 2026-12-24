@@ -86,6 +86,16 @@ export function seed() {
       { id: 'p1', creator_slug: 'alpha', day: berlinDay(now - 86_400_000), slot: 1, kind: 'picture', text: 'hey babe, miss me?', instruction: 'Selfie in bed, evening', duration: null, time_of_day: 'evening', price: null, status: 'ready', om_account_id: null, om_mass_id: null, created_by: 'admin@test.local', updated_by: 'admin@test.local', created_at: iso(now - 3 * 86_400_000), updated_at: iso(now - 3 * 86_400_000) },
     ],
     bt_mm_week: [],
+    // Checklisten und Shift Reports (erfunden)
+    bt_checklist_items: [
+      { id: 'c1', audience: 'manager', sections: ['start', 'mid', 'end'], title: 'Open chats checked', title_de: null, per_chatter: false, sort: 10, active: true },
+      { id: 'c2', audience: 'manager', sections: ['once'], title: 'Stat check', title_de: null, per_chatter: true, sort: 20, active: true },
+      { id: 'c3', audience: 'chatter', sections: ['start'], title: 'Read the notes of the last shift', title_de: null, per_chatter: false, sort: 10, active: true },
+    ],
+    bt_checklist_marks: [],
+    bt_shift_reports: [
+      { id: 'd1', day: berlinDay(now - 86_400_000), shift: 1, creator_slug: 'charlie', gross: 200, net: 160, mm_replies: 5, chat_engagements: null, ppvs_sent: 10, ppvs_unlocked: 4, needs: 'More voice notes', buyers: 'fan5030', notes: '', created_by: 'admin@test.local', created_at: iso(now - 80_000_000), updated_by: 'admin@test.local', updated_at: iso(now - 80_000_000) },
+    ],
     bt_fan_notes: [
       { id: 'a1', om_account_id: 101, fan_id: '5002', source: 'ai', om_note_id: null, title: 'AI summary', note: 'Name: Mike\nJob: Nurse\n\nLikes gym pics.', summary: 'Regular buyer, likes gym pics.', fields: [{ label: 'Name', value: 'Mike' }, { label: 'Job', value: 'Nurse' }, { label: 'Avoid', value: '' }], pinned: false, created_by: 'admin@test.local', message_count: 42, created_at: iso(now - 3_600_000), updated_at: iso(now - 3_600_000), collected_at: iso(now - 3_600_000) },
       { id: 'o1', om_account_id: 101, fan_id: '5002', source: 'om', om_note_id: 'n7', title: 'Likes', note: 'Feet, gym pics', summary: null, fields: null, pinned: true, created_by: null, message_count: null, created_at: iso(now - 2 * 86_400_000), updated_at: iso(now - 2 * 86_400_000), collected_at: iso(now - 86_400_000) },
