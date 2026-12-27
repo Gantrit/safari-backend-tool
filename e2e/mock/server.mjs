@@ -10,6 +10,10 @@ const db = seed();
 const outbox = [];
 // Tabellen, deren Lesezugriffe gerade scheitern sollen (Test der Fehlerseite): /__mock/fail?table=…, ohne table wieder aus.
 let failTable = null;
+// Telegram: gesendete und geänderte Nachrichten (/__mock/telegram) und die angemeldete Webhook-Adresse.
+let telegram = { url: '', calls: [] };
+// Spalten mit Standardwert in der Datenbank, auf die sich die App verlässt.
+const DEFAULTS = { bt_telegram_chats: () => ({ kinds: ['waiting', 'purchase'] }), bt_telegram_alerts: () => ({ status: 'queued' }) };
 const INITIAL_USERS = USERS.map(u => ({ ...u }));
 
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
@@ -99,12 +103,14 @@ async function rest(req, res, table, params) {
     const input = [].concat(await body(req));
     const keys = (params.get('on_conflict') || '').split(',').filter(Boolean);
     const merge = prefer.includes('merge-duplicates');
+    const ignore = prefer.includes('ignore-duplicates');
     const out = [];
     for (const row of input) {
       const existing = keys.length ? db[table].find(r => keys.every(k => String(r[k]) === String(row[k]))) : null;
       if (existing && merge) { Object.assign(existing, row); out.push(existing); }
+      else if (existing && ignore) continue;
       else if (existing) return send(res, 409, { code: '23505', message: 'duplicate key value violates unique constraint' });
-      else { const r = { id: crypto.randomUUID(), created_at: new Date().toISOString(), ...row }; db[table].push(r); out.push(r); }
+      else { const r = { id: crypto.randomUUID(), created_at: new Date().toISOString(), ...DEFAULTS[table]?.(), ...row }; db[table].push(r); out.push(r); }
     }
     if (wantsObject && prefer.includes('return=representation')) return send(res, 201, out[0]);
     return prefer.includes('return=representation') ? send(res, 201, out) : send(res, 201);
@@ -194,9 +200,18 @@ http.createServer(async (req, res) => {
     if (path === '/__mock/outbox') return send(res, 200, outbox);
     if (path === '/__mock/fail') { failTable = url.searchParams.get('table'); return send(res, 200, { failTable }); }
     if (failTable && path === `/rest/v1/${failTable}`) return send(res, 500, { code: '57014', message: 'canceling statement due to statement timeout' });
-    if (path === '/__mock/reset') { failTable = null; Object.assign(db, seed()); outbox.length = 0; USERS.splice(0, USERS.length, ...INITIAL_USERS.map(u => ({ ...u }))); return send(res, 200, { ok: true }); }
+    if (path === '/__mock/telegram') return send(res, 200, telegram);
+    if (path === '/__mock/reset') { failTable = null; telegram = { url: '', calls: [] }; Object.assign(db, seed()); outbox.length = 0; USERS.splice(0, USERS.length, ...INITIAL_USERS.map(u => ({ ...u }))); return send(res, 200, { ok: true }); }
     if (path.startsWith('/rest/v1/')) return rest(req, res, decodeURIComponent(path.slice('/rest/v1/'.length)), url.searchParams);
     if (path.startsWith('/auth/v1/')) return auth(req, res, path, url.searchParams);
+    const tg = path.match(/^\/bot[^/]+\/(\w+)$/);
+    if (tg) {
+      const params = await body(req);
+      if (tg[1] === 'setWebhook') telegram.url = params.url;
+      if (!tg[1].startsWith('get')) telegram.calls.push({ method: tg[1], ...params });
+      const result = { getMe: { username: 'SafariTestBot' }, getWebhookInfo: { url: telegram.url }, sendMessage: { message_id: 1000 + telegram.calls.length } }[tg[1]] ?? true;
+      return send(res, 200, { ok: true, result });
+    }
     // OnlyMonsters: Notizen eines Fans
     const notes = path.match(/^\/api\/v0\/accounts\/(\d+)\/fans\/(\d+)\/notes$/);
     if (notes) return send(res, 200, { items: Number(notes[2]) % 2 ? [{ id: 'n1', title: 'Likes', note: 'Feet, gym pics', pinned: true, updated_at: new Date().toISOString() }] : [] });

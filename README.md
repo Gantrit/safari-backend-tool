@@ -128,6 +128,22 @@ OnlyMonsters liefert Namen nur einzeln (`GET …/fans/{fan}`, höchstens 1 pro S
   Stand und Fehler des letzten Laufs: `bt_sync_state`, key `fannames:last`.
 - Seiten mit Fan-Listen (`refreshShownNames`) holen fehlende oder über 24 Std. alte Namen der gezeigten Fans im Hintergrund; der nächste Aufruf zeigt sie.
 
+## Telegram-Bot
+
+Meldungen in die Team-Gruppe, Rückmeldung ins Tool (Migration 016). Ohne `TELEGRAM_BOT_TOKEN` ist der Bot aus.
+
+- **OM → Tool → Telegram**: `POST /api/webhooks/onlymonster` stößt nach der Antwort die Meldungen an (`lib/telegram.ts`): „Fan is waiting“ (Zielwerte wie
+  Alerts, nur für Nachrichten nach dem Verbinden), PPV-Kauf/Trinkgeld, neuer Sub (Standard aus, rund 150 am Tag). Je Gruppe unter Settings wählbar.
+  Jede Meldung geht je Chat einmal raus (`bt_telegram_alerts`, `dedupe_key`), höchstens 15 pro Minute (Telegram erlaubt 20 je Gruppe).
+  Antwortet ein Chatter in OnlyMonsters, hakt der Bot die Meldung ab. Chat-Texte werden nie an Telegram geschickt.
+- **Telegram → Tool**: „Done“ nimmt den Fan auch von der Alerts-Seite, bis er wieder schreibt („Undo“ macht es rückgängig). `/note Text` als Antwort auf
+  eine Meldung speichert eine Team-Notiz, `/open` zeigt wartende Fans. Jede Person in der verbundenen Gruppe darf das.
+- **Zeitpunkt**: Es gibt keinen Minutentakt (Vercel Hobby). Geprüft wird bei jedem OM-Webhook (höchstens 1× pro Minute) und stündlich mit dem Fan-Namen-Cron.
+  In ruhigen Minuten ohne jede Nachricht kommt „Fan is waiting“ deshalb später. Ohne `chat.message` in den letzten 2 Std. wird niemand als wartend gemeldet.
+- **Einrichten**: 1. @BotFather → `/newbot`. 2. Token als `TELEGRAM_BOT_TOKEN` in Vercel, neu deployen. 3. Settings → Telegram bot → „Activate bot“.
+  4. Bot in die Gruppe holen und dort `/connect <Code>` aus Settings schicken. 5. OnlyMonsters-Webhook mit allen vier Events (siehe Einrichtung, Punkt 6).
+- Das Geheimnis für den Telegram-Webhook und der Code (30–60 Min. gültig) werden aus dem Token berechnet. Neuer Token: noch einmal „Activate bot“.
+
 ## Wie der Welcome-Status entsteht
 
 `GET /api/v0/accounts/{om_account_id}/chats/{fan_id}/messages` liefert pro Nachricht
@@ -156,7 +172,7 @@ die Follow-ups nach der Welcome-Message, Mass Messages (45 Tage), aktive Fans, d
 Supabase läuft im Projekt des Social Trackers mit (Free-Plan erlaubt nur 2 aktive Projekte;
 das To-Do-Projekt ist pausiert). Alle Tabellen und Funktionen tragen das Präfix `bt_`.
 
-1. **Supabase (Social-Tracker-Projekt)** → SQL Editor → die Dateien in `supabase/migrations/` der Reihe nach ausführen (001, 002, …). 001–012 sind eingespielt (012 = Checklisten/Shift Reports am 24.12.2026, 009 = Benutzername/Creator ausblenden, 010 = Creator-Roster/MM-Plan, beide 15.12.2026); 001–006 waren (005 = Insights/Alarme am 05.12.2026, 006 = Fan-Aktivität in `bt_fan_summary` am 06.12.2026).
+1. **Supabase (Social-Tracker-Projekt)** → SQL Editor → die Dateien in `supabase/migrations/` der Reihe nach ausführen (001, 002, …). 001–016 sind eingespielt (016 = Telegram-Bot am 27.12.2026, 012 = Checklisten/Shift Reports am 24.12.2026, 009 = Benutzername/Creator ausblenden, 010 = Creator-Roster/MM-Plan, beide 15.12.2026); 001–006 waren (005 = Insights/Alarme am 05.12.2026, 006 = Fan-Aktivität in `bt_fan_summary` am 06.12.2026).
    (bereits eingespielt am 03.12.2026).
 2. Team eintragen (Admins aus dem Tracker sind schon drin):
    ```sql
@@ -170,10 +186,10 @@ das To-Do-Projekt ist pausiert). Alle Tabellen und Funktionen tragen das Präfix
 4. **Vercel** → neues Projekt aus `Gantrit/safari-backend-tool` → Environment Variables aus `.env.example`:
    `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` (aus dem Social-Tracker-Projekt),
    `ONLYMONSTER_API_KEY`, `CRON_SECRET` (beliebiger langer Zufallswert), optional `APP_TIMEZONE`, `NEW_SUB_WINDOW_HOURS`,
-   optional `ANTHROPIC_API_KEY` (KI-Zusammenfassungen unter Notes).
+   optional `ANTHROPIC_API_KEY` (KI-Zusammenfassungen unter Notes), optional `TELEGRAM_BOT_TOKEN` (Telegram-Bot).
 5. Deploy, einloggen, „Jetzt aktualisieren“ klicken.
 6. **OnlyMonsters → API → Webhooks**: URL `https://<vercel-adresse>/api/webhooks/onlymonster`,
-   Events `fans.subscription.new_subscriber` und `chat.message`. Das Secret wird nur einmal angezeigt:
+   Events `fans.subscription.new_subscriber`, `chat.message`, `fans.ppv.purchased` und `fans.tip.received`. Das Secret wird nur einmal angezeigt:
    als `ONLYMONSTER_WEBHOOK_SECRET` in Vercel eintragen und neu deployen.
 
 ## Entwicklung

@@ -16,6 +16,7 @@ if (mock) {
 const mockEnv = {
   NEXT_PUBLIC_SUPABASE_URL: MOCK_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY: 'mock-anon', SUPABASE_SERVICE_ROLE_KEY: 'mock-service',
   ONLYMONSTER_API_BASE_URL: MOCK_URL, ONLYMONSTER_API_KEY: 'mock', CRON_SECRET: 'mock',
+  TELEGRAM_API_BASE_URL: MOCK_URL, TELEGRAM_BOT_TOKEN: '1:mock', ONLYMONSTER_WEBHOOK_SECRET: 'mock-om',
 };
 const executablePath = process.env.PW_CHROMIUM_PATH || undefined;
 
