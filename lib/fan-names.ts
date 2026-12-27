@@ -14,32 +14,40 @@ const MAX_ERRORS = 5;
 const NEW_SUB_HOURS = 72;
 const keyOf = (k: Key) => `${k.om_account_id}:${k.fan_id}`;
 
-/** Fragt Namen nacheinander ab (OnlyMonsters: 1 Abruf pro Sekunde für alle Creator zusammen) und speichert sie. Liest keine Chats. */
+// Eine Antwort dauert rund 2 s: mehrere Abrufe überlappen sich, damit wirklich einer pro Sekunde startet (Abstand hält getFan ein).
+const WORKERS = 3;
+
+/** Fragt Namen der Reihe nach ab (OnlyMonsters: 1 Abruf pro Sekunde für alle Creator zusammen) und speichert sie. Liest keine Chats. */
 async function fetchNames(db: Db, keys: Key[], deadline: number) {
   let checked = 0, named = 0, failedInRow = 0;
   const errors: string[] = [];
   const denied = new Set<number>();
-  for (const { om_account_id, fan_id } of keys) {
-    if (Date.now() > deadline || failedInRow >= MAX_ERRORS) break;
-    if (denied.has(om_account_id)) continue;
-    try {
-      const fan = await getFan(om_account_id, fan_id);
-      // 404 (Konto gelöscht): nur den Abgleich vermerken, ein früher gespeicherter Name bleibt.
-      const { error } = await db.from('bt_fans').upsert({
-        om_account_id, fan_id, updated_at: new Date().toISOString(),
-        ...(fan ? { username: fan.username ?? null, custom_name: fan.custom_name ?? null } : {}),
-      }, { onConflict: 'om_account_id,fan_id' });
-      if (error) throw new Error(error.message);
-      checked++;
-      failedInRow = 0;
-      if (fan?.custom_name) named++;
-    } catch (e) {
-      errors.push(`${om_account_id}/${fan_id}: ${(e as Error).message}`);
-      // Kein Zugriff auf diesen Creator: weitere Fans würden genauso scheitern, die anderen Creator nicht.
-      if (e instanceof OmError && (e.status === 401 || e.status === 403)) denied.add(om_account_id);
-      else failedInRow++;
+  let next = 0;
+  const worker = async () => {
+    for (let k = next++; k < keys.length; k = next++) {
+      const { om_account_id, fan_id } = keys[k];
+      if (Date.now() > deadline || failedInRow >= MAX_ERRORS) break;
+      if (denied.has(om_account_id)) continue;
+      try {
+        const fan = await getFan(om_account_id, fan_id);
+        // 404 (Konto gelöscht): nur den Abgleich vermerken, ein früher gespeicherter Name bleibt.
+        const { error } = await db.from('bt_fans').upsert({
+          om_account_id, fan_id, updated_at: new Date().toISOString(),
+          ...(fan ? { username: fan.username ?? null, custom_name: fan.custom_name ?? null } : {}),
+        }, { onConflict: 'om_account_id,fan_id' });
+        if (error) throw new Error(error.message);
+        checked++;
+        failedInRow = 0;
+        if (fan?.custom_name) named++;
+      } catch (e) {
+        errors.push(`${om_account_id}/${fan_id}: ${(e as Error).message}`);
+        // Kein Zugriff auf diesen Creator: weitere Fans würden genauso scheitern, die anderen Creator nicht.
+        if (e instanceof OmError && (e.status === 401 || e.status === 403)) denied.add(om_account_id);
+        else failedInRow++;
+      }
     }
-  }
+  };
+  await Promise.all(Array.from({ length: WORKERS }, worker));
   return { checked, named, open: keys.length - checked, errors };
 }
 
