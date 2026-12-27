@@ -18,10 +18,11 @@ test('names go stale after the given hours', () => {
   assert.equal(nameIsStale(ago(23), now, 24), false);
 });
 
-test('queue: unnamed buyers by spend, active chats, unnamed subscribers, then old buyer names; no duplicates', () => {
-  const known = new Map([['b2', ago(1)], ['b3', ago(24 * 8)], ['b4', ago(24 * 9)], ['a1', ago(21)], ['a2', ago(2)]]);
+test('queue: new subs, unnamed buyers of all creators by spend, active chats, other subscribers, then old buyer names; no duplicates', () => {
+  const known = new Map([['1:b2', ago(1)], ['1:b3', ago(24 * 8)], ['2:b4', ago(24 * 9)], ['1:a1', ago(21)], ['1:a2', ago(2)]]);
+  const buyers = [['1:b1', 50], ['1:b2', 900], ['1:b3', 40], ['2:b4', 30], ['2:b5', 700]].map(([key, spent]) => ({ key: String(key), spent: Number(spent) }));
   assert.deepEqual(
-    fanNameQueue({ buyers: ['b1', 'b2', 'b3', 'b4', 'b5'], active: ['a2', 'a1', 'b1', 'a3'], subscribers: ['s1', 'b2', 'b5'], known }, now),
-    ['b1', 'b5', 'a3', 'a1', 's1', 'b4', 'b3'],
+    fanNameQueue({ fresh: ['2:n1', '1:b2'], buyers, active: ['1:a2', '1:a1', '1:b1', '2:a3'], subscribers: ['2:n1', '1:s1', '2:b5'], known }, now),
+    ['2:n1', '2:b5', '1:b1', '2:a3', '1:a1', '1:s1', '2:b4', '1:b3'],
   );
 });

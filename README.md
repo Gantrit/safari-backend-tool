@@ -121,9 +121,10 @@ aus der OnlyMonsters-API; OnlyFans wird nie direkt angesprochen.
 
 Angezeigt wird überall der Name, den die Chatter in OnlyMonsters vergeben (`custom_name`, neben dem Stift), sonst `@username`, sonst „Fan <ID>“
 (`fanLabel` in `lib/fan-name-queue.ts`). Der OnlyFans-Profilname (in OnlyMonsters in Klammern) kommt nicht über die API.
-OnlyMonsters liefert Namen nur einzeln (`GET …/fans/{fan}`, 1 pro Sekunde und Creator), daher zwei Wege nach `bt_fans`:
+OnlyMonsters liefert Namen nur einzeln (`GET …/fans/{fan}`, höchstens 1 pro Sekunde für alle Creator zusammen), daher zwei Wege nach `bt_fans`:
 
-- Cron `/api/cron/fan-names` achtmal am Tag: erst Käufer ohne Namen (höchste Ausgaben zuerst), dann aktive Chats, Abonnenten, zuletzt alte Namen.
+- Cron `/api/cron/fan-names` stündlich außer 3 Uhr UTC (dann läuft der Abgleich), rund 250 Namen je Lauf: neue Subs, Käufer ohne Namen (höchste Ausgaben zuerst),
+  aktive Chats, Abonnenten, zuletzt alte Namen. Nur OnlyFans-Creator (Fansly erlaubt nur 6 Abrufe pro Minute).
   Stand und Fehler des letzten Laufs: `bt_sync_state`, key `fannames:last`.
 - Seiten mit Fan-Listen (`refreshShownNames`) holen fehlende oder über 24 Std. alte Namen der gezeigten Fans im Hintergrund; der nächste Aufruf zeigt sie.
 
