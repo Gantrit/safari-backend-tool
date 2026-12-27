@@ -107,6 +107,9 @@ aus der OnlyMonsters-API; OnlyFans wird nie direkt angesprochen.
 - Speed: Funktionen laufen in `dub1` (Dublin, neben Supabase eu-west-1), Login-Prüfung per `getClaims`,
   „Jetzt aktualisieren“ holt Umsatz/Subs/Chatter sofort und prüft Welcome-Status danach im Hintergrund (`after`).
 
+- **Neu verbundene Creator** (Migration 015, 27.12.2026): OnlyMonsters vergibt beim erneuten Verbinden eine neue Account-ID. Der Abgleich erkennt den
+  Creator an `platform` + `platform_account_id` und hängt alle Daten per `bt_rekey_creator(alt, neu)` um (umkehrbar, Protokoll in `bt_sync_state` unter
+  `rekey:…`). Nach fehlgeschlagenen Läufen reicht der nächste Abgleich automatisch bis vor den letzten gelungenen Lauf zurück (höchstens 45 Tage).
 - **Fan-Übersicht** (Migration 014, 27.12.2026): `bt_fan_summary` liest aus der fertigen Tabelle `bt_fan_stats` (eine Zeile pro Fan) statt bei jeder Abfrage
   alle Abos und Zahlungen durchzurechnen. Trigger auf `bt_transactions` und `bt_subscriptions` halten sie in derselben Transaktion aktuell.
   Ändert sich eine Regel (was zählt als Kauf?), `bt_refresh_fan_stats` anpassen und für alle Fans einmal aufrufen.
