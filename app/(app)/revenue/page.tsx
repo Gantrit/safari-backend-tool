@@ -1,4 +1,5 @@
 import { requirePage } from '@/components/app-shell';
+import { refreshShownNames } from '@/lib/fan-names';
 import { DateRangePicker } from '@/components/date-range';
 import { RefreshButton } from '@/components/refresh-button';
 import { FilterLinks } from '@/components/filters';
@@ -15,6 +16,9 @@ import { fmtMoney, fmtNum, fmtShortDay } from '@/lib/i18n';
 import { classifySub, SUB_KINDS } from '@/lib/subs';
 import { conversion, revenueSplit, SOURCES, topSpenders, weeklyCohorts, type SubRow, type TxRow } from '@/lib/insights';
 import { historyLoadedSince, loadFanNames, loadTargets } from '@/lib/settings-data';
+
+// Zeit für das Nachladen der Fan-Namen im Hintergrund (nach der Antwort).
+export const maxDuration = 90;
 
 export const dynamic = 'force-dynamic';
 
@@ -63,6 +67,7 @@ export default async function Revenue({ searchParams }: { searchParams: Promise<
   const split = revenueSplit(rangeTx, firstSub, 30);
   const top = topSpenders(rangeTx, 15);
   const names = await loadFanNames(db, top);
+  refreshShownNames(top, names);
   const creatorOf = new Map(creators.map(c => [c.om_account_id, c]));
 
   const opts = { days: targets.trial_buy_days, bigMin: targets.big_spender_min, lowMax: targets.low_spender_max, now };

@@ -1,4 +1,5 @@
 import 'server-only';
+import { fanLabel } from '@/lib/fan-name-queue';
 import type { createAdminClient } from '@/lib/supabase/server';
 import { getChatHistory, getFanNotes, markChatUnread, type OmFanNote } from '@/lib/om';
 import { computeChatState } from '@/lib/welcome';
@@ -151,8 +152,6 @@ export async function refreshSpenders(db: Db, sales: boolean, fans: FanKey[], bu
   if (fans.length) await refreshNotesChecks(db, fans, deadline).catch(() => undefined);
 }
 
-const displayFan = (f: { username?: string | null; custom_name?: string | null } | null, id: string) =>
-  f?.custom_name || (f?.username ? `@${f.username}` : `fan ${id}`);
 
 /**
  * KI-Zusammenfassung eines Chats: liest bis zu 300 Nachrichten, setzt den Chat danach wieder auf ungelesen,
@@ -180,7 +179,7 @@ export async function createAiNote(db: Db, accountId: number, fanId: string, by:
   const ai = await summarizeChat({
     transcript: transcript.text,
     creator: creator.name || creator.username || String(accountId),
-    fan: displayFan(fan, fanId),
+    fan: fanLabel(fan, fanId),
     fields,
   });
   const normalized = normalizeFields(fields, ai.fields);

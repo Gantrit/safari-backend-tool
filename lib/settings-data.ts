@@ -1,4 +1,5 @@
 import 'server-only';
+import { fanLabel, type FanName } from '@/lib/fan-name-queue';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { mergeTargets, parseNotesTemplate, DEFAULT_NOTES_TEMPLATE } from '@/lib/targets';
 
@@ -15,7 +16,7 @@ export async function loadNotesTemplateLines(db: SupabaseClient): Promise<string
 
 export const loadNotesFields = async (db: SupabaseClient) => parseNotesTemplate(await loadNotesTemplateLines(db));
 
-export type FanName = { om_account_id: number; fan_id: string; username: string | null; custom_name: string | null };
+export { fanLabel, type FanName };
 
 /** Namen für eine Liste von Fans (in Stücken, damit die URL kurz bleibt). Schlüssel: "account:fan". */
 export async function loadFanNames(db: SupabaseClient, keys: { om_account_id: number; fan_id: string }[]) {
@@ -27,7 +28,7 @@ export async function loadFanNames(db: SupabaseClient, keys: { om_account_id: nu
     const chunks: string[][] = [];
     for (let i = 0; i < ids.length; i += 150) chunks.push(ids.slice(i, i + 150));
     return chunks.map(async chunk => {
-      const { data } = await db.from('bt_fans').select('om_account_id, fan_id, username, custom_name').eq('om_account_id', acc).in('fan_id', chunk);
+      const { data } = await db.from('bt_fans').select('om_account_id, fan_id, username, custom_name, updated_at').eq('om_account_id', acc).in('fan_id', chunk);
       for (const f of (data ?? []) as FanName[]) out.set(`${f.om_account_id}:${f.fan_id}`, f);
     });
   }));
@@ -51,8 +52,6 @@ export async function loadSpent(db: SupabaseClient, keys: { om_account_id: numbe
   }));
   return out;
 }
-
-export const fanLabel = (f: FanName | undefined, fanId: string) => f?.custom_name || (f?.username ? `@${f.username}` : `Fan ${fanId}`);
 
 /** Frühester Tag, bis zu dem die Historie aller Creator geladen ist (null = noch nichts nachgeladen). */
 export async function historyLoadedSince(db: SupabaseClient) {

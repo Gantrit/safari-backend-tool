@@ -1,4 +1,5 @@
 import { requirePage } from '@/components/app-shell';
+import { refreshShownNames } from '@/lib/fan-names';
 import { RefreshButton } from '@/components/refresh-button';
 import { FilterLinks } from '@/components/filters';
 import { FanCell } from '@/components/fan-cell';
@@ -143,6 +144,7 @@ export default async function Fans({ searchParams }: { searchParams: Promise<Rec
     loadFanNames(db, shownRows.map(r => r.f)),
     countsP,
   ]);
+  refreshShownNames(shownRows.map(r => r.f), names);
   // Chats der gezeigten Fans, die noch nie gelesen wurden: nach der Antwort im Hintergrund lesen (nächster Aufruf zeigt den Wert).
   const pending = shownRows.filter(r => !chatOf.get(r.k)?.fan_scan_at && !chatOf.get(r.k)?.last_fan_msg_at).map(r => ({ om_account_id: r.f.om_account_id, fan_id: r.f.fan_id }));
   if (pending.length && process.env.ONLYMONSTER_API_KEY) after(() => scanPendingChats(createAdminClient(), pending));

@@ -367,6 +367,27 @@ test('Alerts: one to-do list with a next step per fan, type filters, no notes se
   }
 });
 
+test('Fan names: the name given by the chatters is shown, missing names load in the background', async ({ page, request }) => {
+  test.skip(process.env.E2E_MOCK !== '1', 'needs the mock data');
+  // 5002 hat Name und Username: der vergebene Name steht vorn, der Username klein darunter.
+  await visit(page, '/alerts?type=reply');
+  const row = main(page).locator('tbody tr').filter({ hasText: 'VIP 5002' });
+  await expect(row.locator('strong').first()).toHaveText('VIP 5002');
+  await expect(row).toContainText('@fan5002');
+  // 5001 hat noch keinen Namen: der Aufruf holt ihn im Hintergrund, ein späterer zeigt ihn.
+  await expect(async () => {
+    await visit(page, '/subs?range=7d&status=all');
+    await expect(main(page).locator('.fan-table')).toContainText('Nick 5001', { timeout: 1000 });
+  }).toPass({ timeout: 90_000 });
+  // Der Cron ist ohne Secret gesperrt und füllt mit Secret die übrigen Fans.
+  expect((await request.get('/api/cron/fan-names')).status()).toBe(401);
+  const run = await request.get('/api/cron/fan-names', { headers: { authorization: 'Bearer mock' }, timeout: 150_000 });
+  expect(run.status()).toBe(200);
+  const accounts = Object.values((await run.json()).accounts) as { open: number; errors: string[] }[];
+  expect(accounts.length).toBe(3);
+  for (const a of accounts) expect(a).toMatchObject({ open: 0, errors: [] });
+});
+
 test('Fan Priority: waiting fans first, list and spender filters narrow the list', async ({ page }) => {
   await visit(page, '/fans');
   const head = main(page).locator('table thead');
