@@ -75,7 +75,8 @@ export default async function CreatorPage({ params, searchParams }: { params: Pr
       const ids = keys.filter(k => k.startsWith(`${a}:`)).map(k => k.split(':')[1]);
       for (let i = 0; i < ids.length; i += 150) {
         const part = ids.slice(i, i + 150);
-        const { data } = await db.from('bt_fan_summary').select(COLS).eq('om_account_id', a).in('fan_id', part);
+        const { data, error } = await db.from('bt_fan_summary').select(COLS).eq('om_account_id', a).in('fan_id', part);
+        if (error) throw new Error(error.message);
         const got = new Set((data ?? []).map(d => String(d.fan_id)));
         out.push(...((data ?? []) as FanSummary[]), ...part.filter(id => !got.has(id)).map(id => ({ om_account_id: a, fan_id: id, total: 0, sales: 0, tips: 0, sales_count: 0, last_tx_at: null, last_sale_at: null, first_purchase_at: null, first_sub_at: null, last_sub_at: null, expires_at: null, last_sub_type: null, last_sub_price: null })));
       }
@@ -94,6 +95,7 @@ export default async function CreatorPage({ params, searchParams }: { params: Pr
         : seg === 'big' ? await qb().gte('spent', targets.big_spender_min).lt('spent', targets.whale_min_spend).order('spent', { ascending: false }).limit(1000)
         : seg === 'buyer' ? await qb().gt('spent', 0).lt('spent', targets.big_spender_min).order('spent', { ascending: false }).limit(1000)
         : await qb().gt('spent', 0).order('spent', { ascending: false }).limit(1000);
+      if (res.error) throw new Error(res.error.message);
       fans = (res.data ?? []) as FanSummary[];
     }
   }

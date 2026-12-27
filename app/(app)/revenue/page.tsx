@@ -52,10 +52,13 @@ export default async function Revenue({ searchParams }: { searchParams: Promise<
   const firstSub = new Map<string, string>();
   await Promise.all([...new Set(fanKeys.map(k => k.om_account_id))].map(async acc => {
     const ids = fanKeys.filter(k => k.om_account_id === acc).map(k => k.fan_id);
-    for (let i = 0; i < ids.length; i += 150) {
-      const { data } = await db.from('bt_fan_summary').select('om_account_id, fan_id, first_sub_at').eq('om_account_id', acc).in('fan_id', ids.slice(i, i + 150));
+    const chunks: string[][] = [];
+    for (let i = 0; i < ids.length; i += 150) chunks.push(ids.slice(i, i + 150));
+    await Promise.all(chunks.map(async chunk => {
+      const { data, error } = await db.from('bt_fan_summary').select('om_account_id, fan_id, first_sub_at').eq('om_account_id', acc).in('fan_id', chunk);
+      if (error) throw new Error(error.message);
       for (const f of (data ?? []) as { om_account_id: number; fan_id: string; first_sub_at: string | null }[]) if (f.first_sub_at) firstSub.set(key(f), f.first_sub_at);
-    }
+    }));
   }));
   const split = revenueSplit(rangeTx, firstSub, 30);
   const top = topSpenders(rangeTx, 15);

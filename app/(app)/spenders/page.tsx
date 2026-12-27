@@ -64,6 +64,7 @@ export default async function Spenders({ searchParams }: { searchParams: Promise
         db.from('bt_chat_state').select('fan_id, last_chatter_id').eq('om_account_id', acc).in('fan_id', chunk).not('last_chatter_id', 'is', null),
         db.from('bt_welcome_status').select('fan_id, last_chatter_id').eq('om_account_id', acc).in('fan_id', chunk).not('last_chatter_id', 'is', null),
       ]);
+      if (sum.error) throw new Error(sum.error.message);
       for (const r of sum.data ?? []) lifetime.set(`${acc}:${r.fan_id}`, Number(r.spent) || 0);
       for (const r of (chk.data ?? []) as NotesCheck[]) checks.set(`${acc}:${r.fan_id}`, r);
       // Welcome-Chatter nur als Ersatz, wenn der Chat-Stand keinen Chatter kennt.

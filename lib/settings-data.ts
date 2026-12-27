@@ -34,6 +34,24 @@ export async function loadFanNames(db: SupabaseClient, keys: { om_account_id: nu
   return out;
 }
 
+/** Gesamtausgaben (PPV + Trinkgeld) für eine Liste von Fans, in Stücken parallel. Schlüssel: "account:fan". */
+export async function loadSpent(db: SupabaseClient, keys: { om_account_id: number; fan_id: string }[]) {
+  const out = new Map<string, number>();
+  const byAccount = new Map<number, Set<string>>();
+  for (const k of keys) (byAccount.get(k.om_account_id) ?? byAccount.set(k.om_account_id, new Set()).get(k.om_account_id)!).add(k.fan_id);
+  await Promise.all([...byAccount.entries()].flatMap(([acc, set]) => {
+    const ids = [...set];
+    const chunks: string[][] = [];
+    for (let i = 0; i < ids.length; i += 150) chunks.push(ids.slice(i, i + 150));
+    return chunks.map(async chunk => {
+      const { data, error } = await db.from('bt_fan_summary').select('fan_id, spent').eq('om_account_id', acc).in('fan_id', chunk);
+      if (error) throw new Error(error.message);
+      for (const f of data ?? []) out.set(`${acc}:${f.fan_id}`, Number(f.spent) || 0);
+    });
+  }));
+  return out;
+}
+
 export const fanLabel = (f: FanName | undefined, fanId: string) => f?.custom_name || (f?.username ? `@${f.username}` : `Fan ${fanId}`);
 
 /** Frühester Tag, bis zu dem die Historie aller Creator geladen ist (null = noch nichts nachgeladen). */

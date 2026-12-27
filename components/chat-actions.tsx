@@ -1,7 +1,9 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { dict, type Lang } from '@/lib/i18n';
+
+const COPIED_MS = 4000;
 
 // Chatter arbeiten in der OnlyMonsters-Browser-App. OnlyMonsters hat keinen öffentlichen Deep Link in einen Chat,
 // deshalb: Chat-Link kopieren und dort per Strg/⌘+L („Open Location“) einfügen. Ist OM_CHAT_URL_TEMPLATE gesetzt,
@@ -9,6 +11,13 @@ import { dict, type Lang } from '@/lib/i18n';
 export function ChatActions({ link, omLink, username, lang }: { link: string; omLink: string | null; username: string | null; lang: Lang }) {
   const L = dict(lang).subs;
   const [state, setState] = useState<'idle' | 'link' | 'user' | 'failed'>('idle');
+
+  // „Copied“ nach kurzer Zeit zurücksetzen; der Fehlerfall bleibt stehen, weil dort der Link zum Markieren steht.
+  useEffect(() => {
+    if (state !== 'link' && state !== 'user') return;
+    const timer = setTimeout(() => setState('idle'), COPIED_MS);
+    return () => clearTimeout(timer);
+  }, [state]);
 
   async function copy(text: string, what: 'link' | 'user') {
     try {
