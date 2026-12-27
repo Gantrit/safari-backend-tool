@@ -14,6 +14,7 @@ import { fmtMoney } from '@/lib/i18n';
 import { compactAge } from '@/lib/time';
 import { fanAlerts, sortTodos, TODO_TYPES, todoTypeOf, welcomeAlerts, type Alert, type ChatStateRow, type TodoType, type WelcomeRow } from '@/lib/insights';
 import { loadFanNames, loadNotesFields, loadSpent, loadTargets } from '@/lib/settings-data';
+import { handledFilter } from '@/lib/telegram-bot';
 import { buildSpenderRows, needsNotes, spendByFan, type NotesCheck, type Tx } from '@/lib/spenders';
 
 // Zeit für das Nachladen der Fan-Namen im Hintergrund (nach der Antwort).
@@ -44,7 +45,7 @@ export default async function Alerts({ searchParams }: { searchParams: Promise<R
   const welcomeSince = new Date(Math.min(Date.parse(range.fromIso), now - 48 * 3600_000)).toISOString();
 
   const targetsP = loadTargets(db);
-  const [targets, creators, chats, welcome, subs, bigSpenders, members, webhookSeen, notesFields, recentTx] = await Promise.all([
+  const [targets, creators, chats, welcome, subs, bigSpenders, members, webhookSeen, notesFields, recentTx, telegramDone] = await Promise.all([
     targetsP,
     loadCreators(db),
     selectAll<ChatStateRow>((a, b) => byCreator(db.from('bt_chat_state').select('om_account_id, fan_id, last_fan_msg_at, last_our_msg_at, last_ppv_sent_at, last_ppv_price')
@@ -61,6 +62,8 @@ export default async function Alerts({ searchParams }: { searchParams: Promise<R
     loadNotesFields(db),
     selectAll<Tx>((a, b) => byCreator(db.from('bt_transactions').select('om_account_id, fan_id, amount, type, occurred_at')
       .gte('occurred_at', new Date(now - 7 * 86400_000).toISOString()).not('fan_id', 'is', null)).range(a, b)),
+    // In Telegram auf „Done“ getippt: diese Fan-Nachricht ist erledigt, bis der Fan wieder schreibt.
+    db.from('bt_telegram_alerts').select('om_account_id, fan_id, since').eq('status', 'done').gte('since', since24h),
   ]);
 
   const creatorOf = new Map(creators.map(c => [c.om_account_id, c]));
@@ -71,7 +74,8 @@ export default async function Alerts({ searchParams }: { searchParams: Promise<R
 
   // Erst-Abos: neue Fans (action subscribe), Rückkehrer bekommen meist keine Welcome-Message.
   const firstTime = new Set(subs.filter(s => s.action === 'subscribe' || s.action === 'webhook').map(key));
-  const waiting = fanAlerts(chats, targets, now);
+  const handled = handledFilter(telegramDone.data ?? []);
+  const waiting = fanAlerts(chats, targets, now).filter(a => !handled(a));
   const wAlerts = welcomeAlerts(welcome.filter(w => now - Date.parse(w.subscribed_at) <= 48 * 3600_000 || (w.subscribed_at >= range.fromIso && w.subscribed_at <= range.toIso)), firstTime, targets, now);
   const whales: Alert[] = bigSpenders
     .filter(f => Number(f.spent) >= targets.big_spender_min && (!f.expires_at || Date.parse(f.expires_at) > now)

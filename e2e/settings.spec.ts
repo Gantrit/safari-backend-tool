@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import { test, expect, hasLogin, visit, settled } from './fixtures';
 import type { Browser, Page } from '@playwright/test';
 
@@ -324,4 +325,91 @@ test('hide a creator: gone from filters, data kept, show again', async ({ page }
   await visit(page, '/settings#creators');
   await main(page).locator('#creators li', { hasText: 'Bravo' }).getByRole('button', { name: 'Show again' }).click();
   await expect(main(page).locator('#creators li', { hasText: 'Bravo' })).toContainText('shown');
+});
+
+test('Telegram bot: activate, connect a group, alert, done, note, disconnect', async ({ page, request }) => {
+  test.skip(!mock, 'sends bot messages: mock only (E2E_MOCK=1)');
+  type Call = { method: string; text?: string; chat_id?: number; reply_markup?: { inline_keyboard: { callback_data: string }[][] } };
+  const calls = async (method: string) => ((await (await request.get(`${MOCK_URL}/__mock/telegram`)).json()).calls as Call[]).filter(c => c.method === method);
+  const secret = createHmac('sha256', '1:mock').update('bt-telegram-webhook').digest('hex');
+  const update = (body: object, header = secret) => request.post('/api/webhooks/telegram', { data: body, headers: { 'x-telegram-bot-api-secret-token': header } });
+  const group = { id: -500, type: 'group', title: 'Chat Team' };
+  const from = { first_name: 'Sky' };
+  const om = async (type: string, payload: object) => {
+    const raw = JSON.stringify({ type, payload });
+    const ts = String(Date.now());
+    const res = await request.post('/api/webhooks/onlymonster', { data: raw, headers: {
+      'content-type': 'application/json', 'x-om-webhook-timestamp': ts, 'x-om-webhook-signature': createHmac('sha256', 'mock-om').update(`${ts}.${raw}`).digest('hex') } });
+    expect(res.ok()).toBe(true);
+  };
+
+  await visit(page, '/settings');
+  const card = main(page).locator('#telegram');
+  await expect(card).toContainText('Token found for @SafariTestBot');
+  await card.getByRole('button', { name: 'Activate bot' }).click();
+  await expect(card).toContainText('@SafariTestBot is active.');
+  await expect(card).toContainText('No live chat messages from OnlyMonsters');
+
+  // Fremde: falscher Header wird abgewiesen, ein nicht verbundener Chat bekommt keine Daten, ein falscher Code verbindet nicht.
+  expect((await update({ message: { message_id: 1, chat: group, from, text: '/open' } }, 'wrong')).status()).toBe(401);
+  await update({ message: { message_id: 1, chat: group, from, text: '/open' } });
+  await update({ message: { message_id: 2, chat: group, from, text: '/connect 0000000000' } });
+  expect((await calls('sendMessage')).map(c => c.text)).toEqual([expect.stringContaining('not connected yet'), expect.stringContaining('wrong or expired')]);
+
+  const code = await card.getByTestId('telegram-code').innerText();
+  await update({ message: { message_id: 3, chat: group, from, text: code } });
+  await visit(page, '/settings');
+  const chat = card.getByRole('form', { name: 'Chat Team' });
+  await expect(chat.getByLabel('Fan is waiting')).toBeChecked();
+  await expect(chat.getByLabel('New sub')).not.toBeChecked();
+  await chat.getByRole('button', { name: 'Send test' }).click();
+  await expect(chat.getByRole('status')).toContainText('Test message sent.');
+  await chat.getByLabel('New sub').check();
+  await chat.getByRole('button', { name: 'Save' }).click();
+  await expect(chat.getByRole('status')).toContainText('Saved.');
+  await visit(page, '/settings');
+  await expect(chat.getByLabel('New sub')).toBeChecked();
+
+  // Verbunden „vor 20 Minuten“, damit der Fan aus den Testdaten (wartet seit 12 Min.) nach dem Verbinden geschrieben hat.
+  await request.patch(`${MOCK_URL}/rest/v1/bt_telegram_chats?chat_id=eq.-500`, { data: { connected_at: new Date(Date.now() - 20 * 60_000).toISOString() } });
+  const creator = (await (await request.get(`${MOCK_URL}/rest/v1/bt_creators?om_account_id=eq.101`)).json())[0];
+  const account = { platform: creator.platform, platform_account_id: creator.platform_account_id };
+  const tip = { fan_id: '6001', tip_id: 't1', amount_gross: 12.5, tipped_at: new Date().toISOString(), account };
+  await om('fans.tip.received', tip);
+  await om('fans.tip.received', tip);
+  await expect.poll(async () => (await calls('sendMessage')).filter(c => c.text?.includes('Tip: $12.50')).length).toBe(1);
+  await request.patch(`${MOCK_URL}/rest/v1/bt_sync_state?key=eq.telegram:sweep`, { data: { value: {} } });
+  await om('chat.message', { account, message: { fan_id: '9999', fan_username: null, fan_custom_name: null, from_id: '1', created_at: new Date().toISOString() } });
+  const waiting = async () => (await calls('sendMessage')).filter(c => c.reply_markup);
+  await expect.poll(async () => (await waiting()).length).toBeGreaterThan(0);
+
+  // Done in Telegram: Nachricht geändert, Fan verschwindet von der Alerts-Seite, Undo holt ihn zurück.
+  const alerts = await (await request.get(`${MOCK_URL}/rest/v1/bt_telegram_alerts?fan_id=eq.5002`)).json();
+  expect(alerts).toHaveLength(1);
+  const [alert] = alerts;
+  const rows = main(page).locator('#todo tr[data-type="reply"]');
+  await visit(page, '/alerts?type=reply');
+  const before = await rows.count();
+  const press = (action: string) => update({ callback_query: { id: 'q', from, data: `${action}:${alert.id}`, message: { message_id: alert.message_id, chat: group } } });
+  await press('done');
+  expect((await calls('editMessageText')).at(-1)?.text).toContain('Done by Sky');
+  await visit(page, '/alerts?type=reply');
+  await expect(rows).toHaveCount(before - 1);
+  await press('undo');
+  await visit(page, '/alerts?type=reply');
+  await expect(rows).toHaveCount(before);
+
+  await update({ message: { message_id: 9, chat: group, from, text: '/note Likes hiking', reply_to_message: { message_id: alert.message_id } } });
+  await visit(page, '/notes?src=manual');
+  await expect(main(page)).toContainText('Likes hiking');
+  await expect(main(page)).toContainText('Sky (Telegram)');
+
+  await visit(page, '/settings');
+  await expect(card).toContainText('OnlyMonsters sends chat messages live.');
+  await chat.getByRole('button', { name: 'Disconnect' }).click();
+  await expect(card).toContainText('No group connected yet.');
+  const sent = (await calls('sendMessage')).length;
+  await om('fans.tip.received', { ...tip, tip_id: 't2' });
+  await page.waitForTimeout(1500);
+  expect((await calls('sendMessage')).length).toBe(sent);
 });

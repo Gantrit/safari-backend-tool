@@ -3,6 +3,7 @@ import { createClient } from '@/lib/supabase/server';
 import { getT } from '@/lib/i18n-server';
 import { CreatorToggle, InviteForm, MemberRow, type CreatorRow, type Row } from './team';
 import { HistoryButton, NotesTemplateForm, TargetsForm } from './targets';
+import { TelegramSettings } from './telegram';
 import { insightsDict } from '@/lib/i18n-insights';
 import { historyLoadedSince, loadNotesTemplateLines, loadTargets } from '@/lib/settings-data';
 
@@ -59,6 +60,8 @@ export default async function Settings() {
       {creatorsRes.error ? <p className="muted small">{L.results.failed} {creatorsRes.error.message}</p>
         : <ul className="creator-list">{creators.map(c => <CreatorToggle key={c.om_account_id} creator={c} lang={t.lang} />)}</ul>}
     </section>
+
+    <TelegramSettings db={db} lang={t.lang} />
 
     <section className="card" id="targets">
       <h2>{T.title}</h2>

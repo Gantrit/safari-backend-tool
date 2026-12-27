@@ -1,6 +1,10 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { NextResponse } from 'next/server';
+import { after, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/server';
+import { CHAT_LIVE_KEY, markState, telegramFanEvent, telegramSweep } from '@/lib/telegram';
+
+// Telegram-Meldungen laufen nach der Antwort weiter (OnlyMonsters wartet höchstens 15 s).
+export const maxDuration = 60;
 
 // OnlyMonsters-Webhooks (Einrichtung in OnlyMonsters unter API -> Webhooks).
 // Signatur laut Doku: hex(HMAC-SHA256(secret, `${x-om-webhook-timestamp}.${rawBody}`)).
@@ -51,9 +55,18 @@ export async function POST(request: Request) {
     }, { onConflict: 'om_account_id,fan_id' });
   };
 
+  // Käufe und Trinkgeld werden hier nur gemeldet; gespeichert werden sie weiter vom Abgleich.
+  let fanEventAccount: number | null = null;
+  if (event.type === 'fans.ppv.purchased' || event.type === 'fans.tip.received') {
+    const p = event.payload as { fan_id?: string; fan_username?: string | null; fan_custom_name?: string | null; account?: Account };
+    fanEventAccount = await creatorFor(p.account);
+    if (fanEventAccount && p.fan_id) await saveFan(fanEventAccount, String(p.fan_id), p.fan_username ?? null, p.fan_custom_name ?? null);
+  }
+
   if (event.type === 'fans.subscription.new_subscriber') {
     const p = (event as Extract<Event, { type: 'fans.subscription.new_subscriber' }>).payload;
     const accountId = await creatorFor(p.account);
+    fanEventAccount = accountId;
     if (accountId) {
       const now = new Date().toISOString();
       await saveFan(accountId, String(p.fan_id), p.fan_username, p.fan_custom_name);
@@ -70,6 +83,7 @@ export async function POST(request: Request) {
   if (event.type === 'chat.message') {
     const p = (event as Extract<Event, { type: 'chat.message' }>).payload;
     const accountId = await creatorFor(p.account);
+    await markState(db, CHAT_LIVE_KEY);
     const m = p.message;
     if (accountId && m?.fan_id) {
       const fanId = String(m.fan_id);
@@ -103,5 +117,13 @@ export async function POST(request: Request) {
     }
   }
 
+  after(async () => {
+    try {
+      if (fanEventAccount) await telegramFanEvent(db, event.type, event.payload as Record<string, unknown>, fanEventAccount);
+      await telegramSweep(db);
+    } catch (e) {
+      console.error('telegram', e instanceof Error ? e.message : e);
+    }
+  });
   return NextResponse.json({ ok: true });
 }
