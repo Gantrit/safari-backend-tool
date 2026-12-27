@@ -107,6 +107,13 @@ aus der OnlyMonsters-API; OnlyFans wird nie direkt angesprochen.
 - Speed: Funktionen laufen in `dub1` (Dublin, neben Supabase eu-west-1), Login-Prüfung per `getClaims`,
   „Jetzt aktualisieren“ holt Umsatz/Subs/Chatter sofort und prüft Welcome-Status danach im Hintergrund (`after`).
 
+- **Fan-Übersicht** (Migration 014, 27.12.2026): `bt_fan_summary` liest aus der fertigen Tabelle `bt_fan_stats` (eine Zeile pro Fan) statt bei jeder Abfrage
+  alle Abos und Zahlungen durchzurechnen. Trigger auf `bt_transactions` und `bt_subscriptions` halten sie in derselben Transaktion aktuell.
+  Ändert sich eine Regel (was zählt als Kauf?), `bt_refresh_fan_stats` anpassen und für alle Fans einmal aufrufen.
+- **Bedienung**: Kann eine Seite nicht laden, zeigt `app/(app)/error.tsx` „Try again“. Overlays teilen sich `components/use-popover.ts` (Escape, Klick daneben,
+  Fokus zurück) und sind am Handy ein Blatt von unten. Menü am Handy eingeklappt (`components/sidebar.tsx`). Angeklickte Filter sind sofort markiert
+  (`data-target`). Übergänge 120–180 ms (`--fast`, `--slow`), aus bei „Bewegung reduzieren“.
+
 ## Wie der Welcome-Status entsteht
 
 `GET /api/v0/accounts/{om_account_id}/chats/{fan_id}/messages` liefert pro Nachricht

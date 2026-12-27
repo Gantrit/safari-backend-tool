@@ -26,6 +26,7 @@ export function SlotCell({ creator, slot, options, lang }: { creator: string; sl
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [confirmDel, setConfirmDel] = useState(false);
   const [error, setError] = useState('');
   const [v, setV] = useState({
     kind: slot.kind, text: slot.text, instruction: slot.instruction, duration: slot.duration ?? '', time_of_day: slot.time_of_day ?? '',
@@ -96,8 +97,9 @@ export function SlotCell({ creator, slot, options, lang }: { creator: string; sl
       {options.map(o => <option key={`${o.acc}|${o.id}`} value={`${o.acc}|${o.id}`}>{o.label}</option>)}</select></label>}
     <div className="row">
       <button className="btn primary small" disabled={busy}>{busy ? P.saving : P.save}</button>
-      <button type="button" className="link-btn small" onClick={() => setOpen(false)}>{P.cancel}</button>
-      {slot.id && <button type="button" className="link-btn small danger-text" disabled={busy} onClick={() => run(() => post({ action: 'delete', id: slot.id }))}>{P.del}</button>}
+      <button type="button" className="link-btn small" onClick={() => { setOpen(false); setConfirmDel(false); }}>{P.cancel}</button>
+      {slot.id && <button type="button" className="link-btn small danger-text" disabled={busy} onBlur={() => setConfirmDel(false)}
+        onClick={() => { if (!confirmDel) { setConfirmDel(true); return; } run(() => post({ action: 'delete', id: slot.id })); }}>{confirmDel ? P.confirmDel : P.del}</button>}
     </div>
     {error && <p className="small danger-text" role="alert">{error}</p>}
   </form>;

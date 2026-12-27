@@ -77,7 +77,8 @@ export default async function Fans({ searchParams }: { searchParams: Promise<Rec
       const ids = keys.filter(k => k.startsWith(`${acc}:`)).map(k => k.split(':')[1]);
       for (let i = 0; i < ids.length; i += 150) {
         const part = ids.slice(i, i + 150);
-        jobs.push(Promise.resolve(db.from('bt_fan_summary').select(COLS).eq('om_account_id', acc).in('fan_id', part)).then(({ data }) => {
+        jobs.push(Promise.resolve(db.from('bt_fan_summary').select(COLS).eq('om_account_id', acc).in('fan_id', part)).then(({ data, error }) => {
+          if (error) throw new Error(error.message);
           // Fans ohne Abo/Transaktion in unseren Daten trotzdem zeigen (z. B. alte Subs, Historie noch nicht geladen).
           const got = new Set((data ?? []).map(d => String(d.fan_id)));
           return [...((data ?? []) as FanSummary[]), ...part.filter(id => !got.has(id)).map(id => empty(acc, id))];
@@ -99,6 +100,8 @@ export default async function Fans({ searchParams }: { searchParams: Promise<Rec
   else {
     // In der Prioritätsliste wartende Fans immer mitnehmen, auch ohne Ausgaben.
     const [res, waitingRows] = await Promise.all([bySeg(), view === 'all' ? loadKeys([...waiting.keys()]) : Promise.resolve([] as FanSummary[])]);
+    // Fehler nicht als leere Liste zeigen: error.tsx bietet „Try again“ an.
+    if (res.error) throw new Error(res.error.message);
     const top = (res.data ?? []) as FanSummary[];
     const have = new Set(top.map(key));
     const extra = waitingRows.filter(f => !have.has(key(f)));

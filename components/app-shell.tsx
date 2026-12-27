@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation';
 import { getTeamMember } from '@/lib/auth';
 import { PAGE_PATH, type PageKey } from '@/lib/access';
 import type { Dict } from '@/lib/i18n';
+import { Sidebar } from '@/components/sidebar';
 import { SideNav } from '@/components/side-nav';
 import { PendingProvider } from '@/components/nav-pending';
 import { DeniedNotice } from '@/components/denied-notice';
@@ -33,13 +34,13 @@ export const SOCIAL_TRACKER_URL = process.env.NEXT_PUBLIC_SOCIAL_TRACKER_URL || 
 // Liegt im Layout, damit sie beim Seitenwechsel stehen bleibt und nur der Inhalt neu lädt.
 export function AppShell({ who, t, pages, isAdmin, children }: { who: string; t: Dict; pages: PageKey[]; isAdmin: boolean; children: React.ReactNode }) {
   return <div className="shell">
-    <aside className="sidebar">
+    <Sidebar labels={{ menu: t.common.menu, close: t.common.close }}>
       <SideNav t={t.nav} trackerUrl={SOCIAL_TRACKER_URL} pages={pages} isAdmin={isAdmin} />
       <form action="/api/auth/signout" method="post" className="who">
         <Link href="/account" className="small who-link" title={t.account.title}>{who} · {t.account.title}</Link>
         <button className="link-btn">{t.common.signOut}</button>
       </form>
-    </aside>
+    </Sidebar>
     <PendingProvider><Suspense fallback={null}><DeniedNotice text={t.denied.page} /></Suspense>{children}</PendingProvider>
   </div>;
 }

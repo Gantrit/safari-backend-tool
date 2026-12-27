@@ -12,7 +12,7 @@ import { insightsDict } from '@/lib/i18n-insights';
 import { fmtMoney } from '@/lib/i18n';
 import { compactAge } from '@/lib/time';
 import { fanAlerts, sortTodos, TODO_TYPES, todoTypeOf, welcomeAlerts, type Alert, type ChatStateRow, type TodoType, type WelcomeRow } from '@/lib/insights';
-import { loadFanNames, loadNotesFields, loadTargets } from '@/lib/settings-data';
+import { loadFanNames, loadNotesFields, loadSpent, loadTargets } from '@/lib/settings-data';
 import { buildSpenderRows, needsNotes, spendByFan, type NotesCheck, type Tx } from '@/lib/spenders';
 
 export const dynamic = 'force-dynamic';
@@ -39,8 +39,9 @@ export default async function Alerts({ searchParams }: { searchParams: Promise<R
   const since24h = new Date(now - 24 * 3600_000).toISOString();
   const welcomeSince = new Date(Math.min(Date.parse(range.fromIso), now - 48 * 3600_000)).toISOString();
 
+  const targetsP = loadTargets(db);
   const [targets, creators, chats, welcome, subs, bigSpenders, members, webhookSeen, notesFields, recentTx] = await Promise.all([
-    loadTargets(db),
+    targetsP,
     loadCreators(db),
     selectAll<ChatStateRow>((a, b) => byCreator(db.from('bt_chat_state').select('om_account_id, fan_id, last_fan_msg_at, last_our_msg_at, last_ppv_sent_at, last_ppv_price')
       .gte('last_fan_msg_at', since24h)).range(a, b)),
@@ -49,8 +50,8 @@ export default async function Alerts({ searchParams }: { searchParams: Promise<R
     selectAll<Sub>((a, b) => byCreator(db.from('bt_subscriptions').select('om_account_id, fan_id, subscribed_at, action')
       .gte('subscribed_at', welcomeSince).in('action', ['subscribe', 'return', 'webhook'])).range(a, b)),
     // Big-Spender-Schwelle gilt für PPV + Trinkgeld (spent), wie in Fan Priority.
-    selectAll<FanSum & { spent: number }>((a, b) => byCreator(db.from('bt_fan_summary').select('om_account_id, fan_id, total, sales, tips, spent, last_sale_at, expires_at')
-      .gte('spent', 1).order('spent', { ascending: false })).range(a, b)),
+    targetsP.then(tg => selectAll<FanSum & { spent: number }>((a, b) => byCreator(db.from('bt_fan_summary').select('om_account_id, fan_id, total, sales, tips, spent, last_sale_at, expires_at')
+      .gte('spent', tg.big_spender_min)).order('spent', { ascending: false }).order('fan_id').range(a, b))),
     db.from('bt_om_members').select('id, name, custom_name'),
     db.from('bt_sync_state').select('value').eq('key', 'webhook:last').maybeSingle(),
     loadNotesFields(db),
@@ -60,7 +61,9 @@ export default async function Alerts({ searchParams }: { searchParams: Promise<R
 
   const creatorOf = new Map(creators.map(c => [c.om_account_id, c]));
   const memberName = new Map(((members.data ?? []) as { id: number; name: string | null; custom_name: string | null }[]).map(m => [Number(m.id), m.custom_name || m.name || `#${m.id}`]));
-  const spend = new Map(bigSpenders.map(f => [key(f), Number(f.spent) || 0]));
+  // Ausgaben der übrigen Fans, die in der Liste stehen können (statt aller Käufer).
+  const spend = await loadSpent(db, [...chats, ...welcome, ...recentTx.flatMap(x => (x.fan_id ? [{ om_account_id: x.om_account_id, fan_id: x.fan_id }] : []))]);
+  for (const f of bigSpenders) spend.set(key(f), Number(f.spent) || 0);
 
   // Erst-Abos: neue Fans (action subscribe), Rückkehrer bekommen meist keine Welcome-Message.
   const firstTime = new Set(subs.filter(s => s.action === 'subscribe' || s.action === 'webhook').map(key));

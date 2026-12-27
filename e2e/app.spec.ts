@@ -785,3 +785,92 @@ test('Scripts: admin adds, edits, hides; chatter only reads', async ({ page, bro
   expect(problems.list.filter(p => !p.includes('400'))).toEqual([]);
   problems.list.length = 0; // die 400 der Preisprüfung ist gewollt
 });
+
+// ---------- Bedienung (27.12.): Handy-Menü, Overlays, Klickverhalten, Fehlerseite ----------
+test('Mobile: menu is collapsed, opens, navigates and closes; calendar sheet fits the screen', async ({ page }) => {
+  await visit(page, '/alerts');
+  await expect(page.getByRole('button', { name: 'Menu' }), 'no menu button on desktop').toBeHidden();
+  await page.setViewportSize({ width: 390, height: 664 });
+  await visit(page, '/alerts');
+  const nav = page.getByRole('navigation', { name: 'Main navigation' });
+  await expect(nav).toBeHidden();
+  expect((await main(page).locator('h1').first().boundingBox())!.y, 'content starts near the top').toBeLessThan(120);
+  await page.getByRole('button', { name: 'Menu' }).click();
+  await expect(nav).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(nav).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Menu' })).toBeFocused();
+  await page.getByRole('button', { name: 'Menu' }).click();
+  await nav.getByRole('link', { name: 'Overview', exact: true }).click();
+  await page.waitForURL(u => u.pathname === '/');
+  await settled(page);
+  await expect(nav).toBeHidden();
+
+  await main(page).locator('.range button', { hasText: 'More' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Custom range' });
+  await expect.poll(async () => { const b = (await sheet.boundingBox())!; return b.y >= 0 && b.y + b.height <= 665; }, { message: 'sheet is fully visible' }).toBe(true);
+  await page.mouse.click(195, 30);
+  await expect(sheet).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 'no sideways scrolling').toBeLessThanOrEqual(0);
+});
+
+test('Calendar: focus goes in, Escape brings it back, clicked filter is marked at once', async ({ page }) => {
+  await visit(page, '/');
+  const more = main(page).locator('.range button', { hasText: 'More' });
+  await more.click();
+  const dialog = page.getByRole('dialog', { name: 'Custom range' });
+  await expect(dialog.getByRole('link').first()).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(more).toBeFocused();
+  await page.route(u => u.searchParams.has('_rsc'), async r => { await new Promise(done => setTimeout(done, 800)); await r.continue(); });
+  const yesterday = main(page).locator('.range .segmented a', { hasText: 'Yesterday' });
+  await yesterday.click();
+  await expect(yesterday).toHaveAttribute('data-target', '', { timeout: 500 });
+  await settled(page);
+  await expect(yesterday).toHaveAttribute('aria-current', 'true');
+  await expect(yesterday).not.toHaveAttribute('data-target');
+});
+
+test('Copy chat link: “Copied” goes away again', async ({ page, context, baseURL }) => {
+  test.skip(!mock, 'needs known test data');
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: baseURL });
+  await visit(page, '/alerts');
+  await main(page).getByRole('button', { name: 'Copy chat link' }).first().click();
+  await expect(main(page).getByRole('button', { name: '✓ Copied' })).toHaveCount(1);
+  await expect(main(page).getByRole('button', { name: '✓ Copied' })).toHaveCount(0, { timeout: 8000 });
+});
+
+test('MM Plan: delete asks first', async ({ page }) => {
+  test.skip(!mock, 'writes data: mock only');
+  const day = new Date(Date.now() + 28 * 86_400_000).toLocaleDateString('en-CA', { timeZone: 'Europe/Berlin' });
+  await visit(page, `/mass-plan?c=alpha&w=${day}`);
+  const row = main(page).locator(`tr[data-day="${day}"]`);
+  await row.getByRole('button', { name: `+ Add ${day} MM 1` }).click();
+  const form = main(page).getByRole('form', { name: `${day} MM 1` });
+  await form.getByLabel('Text (caption)').fill('delete me');
+  await form.getByRole('button', { name: 'Save' }).click();
+  await expect(row).toContainText('delete me');
+  await row.getByRole('button', { name: 'Edit' }).click();
+  await form.getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(form, 'first click only asks').toBeVisible();
+  await form.getByRole('button', { name: 'Delete this message?' }).click();
+  await expect(row).not.toContainText('delete me');
+});
+
+test('Page error: clear message, sidebar stays, “Try again” recovers', async ({ page, problems }) => {
+  test.skip(!mock, 'breaks the mock database on purpose');
+  // Nur /traffic liest diese Tabelle, damit parallele Tests nicht betroffen sind.
+  const fail = (table: string) => page.request.get(`http://127.0.0.1:54329/__mock/fail${table && `?table=${table}`}`);
+  try {
+    await fail('link_clicks');
+    await page.goto('/traffic');
+    await expect(main(page).getByRole('heading', { name: 'This page could not be loaded' })).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Main navigation' })).toBeVisible();
+  } finally { await fail(''); }
+  await main(page).getByRole('button', { name: 'Try again' }).click();
+  await expect(main(page).getByRole('heading', { level: 1 }).first()).not.toHaveText('This page could not be loaded', { timeout: 15_000 });
+  await expect(main(page).locator('.card').first()).toBeVisible();
+  // Der Fehler war gewollt.
+  problems.list.length = 0;
+});

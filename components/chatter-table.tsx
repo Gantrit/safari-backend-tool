@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
+import { usePopover } from '@/components/use-popover';
 import { fmtDuration, fmtMoney, fmtNum, type Lang } from '@/lib/i18n';
 
 // Kompakte Chatter-Tabelle: Spalten wählbar (gespeichert im Browser), Sortierung per Klick auf die Spalte,
@@ -40,9 +41,8 @@ export function ChatterTable({ lang, stats, labels, targets, shiftHours, default
     { key: 'unsent', label: labels.unsent, fmt: 'num', value: s => s.unsent },
   ];
   const [shown, setShown] = useState<string[]>(defaults);
-  const [open, setOpen] = useState(false);
+  const { open, setOpen, box, trigger } = usePopover<HTMLDivElement>();
   const [sort, setSort] = useState<{ key: string; desc: boolean }>({ key: 'revenue', desc: true });
-  const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     try {
       const saved = JSON.parse(localStorage.getItem(STORE) ?? 'null');
@@ -50,14 +50,6 @@ export function ChatterTable({ lang, stats, labels, targets, shiftHours, default
       if (Array.isArray(saved) && saved.length) setShown(saved.filter((k: unknown) => typeof k === 'string'));
     } catch { /* ignorieren */ }
   }, []);
-  useEffect(() => {
-    if (!open) return;
-    const close = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
-    document.addEventListener('mousedown', close);
-    document.addEventListener('keydown', esc);
-    return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', esc); };
-  }, [open]);
   const toggle = (key: string) => {
     const next = shown.includes(key) ? shown.filter(k => k !== key) : cols.map(c => c.key).filter(k => k === key || shown.includes(k));
     setShown(next);
@@ -81,7 +73,8 @@ export function ChatterTable({ lang, stats, labels, targets, shiftHours, default
     <div className="chart-head">
       <span className="muted small">{labels.sortHint}</span>
       <div className="col-picker" ref={box}>
-        <button type="button" className="btn small" aria-expanded={open} onClick={() => setOpen(o => !o)}>{labels.columns} ({visible.length})</button>
+        <button type="button" ref={trigger} className="btn small" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(o => !o)}>{labels.columns} ({visible.length})</button>
+        {open && <div className="overlay-back" onClick={() => setOpen(false)} aria-hidden="true" />}
         {open && <div className="menu" role="dialog" aria-label={labels.columns}>
           {cols.map(c => <label key={c.key} className="check"><input type="checkbox" checked={shown.includes(c.key)} onChange={() => toggle(c.key)} />{c.label}</label>)}
           <button type="button" className="link-btn small" onClick={() => { setShown(defaults); setOpen(false); try { localStorage.removeItem(STORE); } catch { /* ignorieren */ } }}>{labels.resetCols}</button>

@@ -8,6 +8,8 @@ import { seed, USERS } from './seed.mjs';
 const PORT = Number(process.env.MOCK_PORT || 54329);
 const db = seed();
 const outbox = [];
+// Tabellen, deren Lesezugriffe gerade scheitern sollen (Test der Fehlerseite): /__mock/fail?table=…, ohne table wieder aus.
+let failTable = null;
 const INITIAL_USERS = USERS.map(u => ({ ...u }));
 
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
@@ -190,7 +192,9 @@ http.createServer(async (req, res) => {
     const path = url.pathname;
     if (req.method === 'OPTIONS') return send(res, 204);
     if (path === '/__mock/outbox') return send(res, 200, outbox);
-    if (path === '/__mock/reset') { Object.assign(db, seed()); outbox.length = 0; USERS.splice(0, USERS.length, ...INITIAL_USERS.map(u => ({ ...u }))); return send(res, 200, { ok: true }); }
+    if (path === '/__mock/fail') { failTable = url.searchParams.get('table'); return send(res, 200, { failTable }); }
+    if (failTable && path === `/rest/v1/${failTable}`) return send(res, 500, { code: '57014', message: 'canceling statement due to statement timeout' });
+    if (path === '/__mock/reset') { failTable = null; Object.assign(db, seed()); outbox.length = 0; USERS.splice(0, USERS.length, ...INITIAL_USERS.map(u => ({ ...u }))); return send(res, 200, { ok: true }); }
     if (path.startsWith('/rest/v1/')) return rest(req, res, decodeURIComponent(path.slice('/rest/v1/'.length)), url.searchParams);
     if (path.startsWith('/auth/v1/')) return auth(req, res, path, url.searchParams);
     // OnlyMonsters: Notizen eines Fans

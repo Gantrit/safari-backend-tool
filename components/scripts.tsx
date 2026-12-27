@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { LOCALE, type Lang } from '@/lib/i18n';
 import { scriptsDict } from '@/lib/i18n-scripts';
@@ -46,6 +46,11 @@ function CopyButton({ text, lang }: { text: string; lang: Lang }) {
   // Merkt sich den kopierten Text: Ändert sich der Name des Fans, steht wieder „Kopieren“ da.
   const [state, setState] = useState<{ text: string; ok: boolean } | null>(null);
   const current = state?.text === text ? state : null;
+  useEffect(() => {
+    if (!state?.ok) return;
+    const timer = setTimeout(() => setState(null), 4000);
+    return () => clearTimeout(timer);
+  }, [state]);
   async function copy() {
     try {
       await navigator.clipboard.writeText(text);

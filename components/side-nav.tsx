@@ -14,9 +14,7 @@ export function SideNav({ t, trackerUrl, pages, isAdmin }: { t: Dict['nav']; tra
   const work = (['alerts', 'checklists', 'shiftreports', 'scripts', 'spenders', 'fans', 'notes', 'creators', 'massplan'] as PageKey[]).some(p => pages.includes(p));
   const backend = (['insights', 'overview', 'subs', 'welcome', 'messages', 'revenue', 'chatter'] as PageKey[]).some(p => pages.includes(p));
   const traffic = pages.includes('traffic');
-  return <>
-    <Link href="/" className="brand"><span className="brand-mark">S</span><span><strong>SAFARI</strong><small>BACKEND</small></span></Link>
-    <nav aria-label={t.main}>
+  return <nav aria-label={t.main}>
       {work && <p className="side-section">{t.work}</p>}
       {item('alerts', '/alerts', t.alerts)}
       {item('checklists', '/checklists', t.checklists)}
@@ -45,6 +43,5 @@ export function SideNav({ t, trackerUrl, pages, isAdmin }: { t: Dict['nav']; tra
         <p className="side-section">{t.admin}</p>
         {item('settings', '/settings', t.settings)}
       </>}
-    </nav>
-  </>;
+    </nav>;
 }
