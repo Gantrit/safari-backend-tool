@@ -3,6 +3,8 @@ import { createAdminClient } from '@/lib/supabase/server';
 import { getChatMessages, getChatMessagesPage, getFanNotes, listAccounts, listActiveFans, listAutoMessageCampaigns, listMassMessages, listMembers, listPriorityCampaigns, listUserMetrics, listSubscriptions, listTransactions, markChatUnread, type OmAccount } from '@/lib/om';
 import { dayRangeUtc } from '@/lib/time';
 import { computeChatState, computeWelcomeStatus } from '@/lib/welcome';
+import { welcomeQueue, type WelcomeCheck, type WelcomeSub } from '@/lib/welcome-queue';
+import { selectAll } from '@/lib/data';
 import { checkNotes, parseNotesTemplate } from '@/lib/targets';
 import { checkSpenderNotes, collectOmNotes, saveOmNotes } from '@/lib/notes-store';
 import { catchUpDays, planCreators, rangeStart, type StoredCreator } from '@/lib/creator-sync';
@@ -209,75 +211,80 @@ export async function backfillFanChats(db: Db, accounts: OmAccount[], deadline: 
 }
 
 // Fan-Namen holt lib/fan-names.ts (eigenes Limit).
-// Prüft für alle Subs im Fenster den Welcome-Status. Bereits beantwortete Abos werden übersprungen.
-export async function refreshWelcomeStatus(db: Db, hours = newSubWindowHours(), budgetMs = 200_000) {
-  const since = new Date(Date.now() - hours * 3600_000).toISOString();
-  const { data: subs } = await check(
-    db.from('bt_subscriptions').select('om_account_id, fan_id, subscribed_at').gte('subscribed_at', since).in('action', NEW_SUB_ACTIONS).order('subscribed_at', { ascending: false }),
-    'Subs lesen',
-  );
-  const latest = new Map<string, { om_account_id: number; fan_id: string; subscribed_at: string }>();
-  for (const s of subs ?? []) {
-    const key = `${s.om_account_id}:${s.fan_id}`;
-    if (!latest.has(key)) latest.set(key, s);
-  }
-  const { data: existing } = await check(
-    db.from('bt_welcome_status').select('om_account_id, fan_id, subscribed_at, status, checked_at').gte('subscribed_at', since),
-    'Welcome-Status lesen',
-  );
-  const done = new Set((existing ?? [])
-    .filter(e => e.status === 'replied')
-    .map(e => `${e.om_account_id}:${e.fan_id}:${Date.parse(e.subscribed_at)}`));
+// So weit zurück holt der Welcome-Check nie geprüfte Abos nach (z. B. nach einem Ausfall des Abgleichs).
+const WELCOME_CATCH_UP_HOURS = 7 * 24;
+// Eine Antwort dauert rund 2 s: Abrufe je Creator überlappen sich, damit wirklich einer pro Sekunde startet (Abstand hält getChatMessages ein).
+const WELCOME_WORKERS = 3;
+const WELCOME_MAX_ERRORS = 5;
 
-  // Nie geprüfte Subs zuerst, danach die am längsten nicht geprüften.
-  const lastChecked = new Map((existing ?? []).map(e => [`${e.om_account_id}:${e.fan_id}`, Date.parse(e.checked_at)]));
-  const todo = [...latest.values()]
-    .filter(s => !done.has(`${s.om_account_id}:${s.fan_id}:${Date.parse(s.subscribed_at)}`))
-    .sort((a, b) => (lastChecked.get(`${a.om_account_id}:${a.fan_id}`) ?? 0) - (lastChecked.get(`${b.om_account_id}:${b.fan_id}`) ?? 0));
+/**
+ * Welcome-Status der neuen Subs: zuerst nie geprüfte der letzten 7 Tage, danach unbeantwortete im Fenster (NEW_SUB_WINDOW_HOURS) erneut.
+ * minAgeMs: vor Kurzem geprüfte Subs auslassen.
+ */
+export async function refreshWelcomeStatus(db: Db, budgetMs = 200_000, minAgeMs = 0) {
+  const recheckHours = newSubWindowHours();
+  const since = new Date(Date.now() - Math.max(recheckHours, WELCOME_CATCH_UP_HOURS) * 3600_000).toISOString();
+  // Seitenweise lesen: Supabase liefert höchstens 1.000 Zeilen pro Abfrage, eine Woche hat mehr neue Subs.
+  const [subs, checks, active] = await Promise.all([
+    selectAll<WelcomeSub>((a, b) => db.from('bt_subscriptions').select('om_account_id, fan_id, subscribed_at').gte('subscribed_at', since)
+      .in('action', NEW_SUB_ACTIONS).order('id').range(a, b)),
+    selectAll<WelcomeCheck>((a, b) => db.from('bt_welcome_status').select('om_account_id, fan_id, subscribed_at, status, checked_at').gte('subscribed_at', since)
+      .order('om_account_id').order('fan_id').range(a, b)),
+    check(db.from('bt_creators').select('om_account_id').eq('active', true).eq('archived', false), 'Creator lesen'),
+  ]);
+  const activeIds = new Set((active.data ?? []).map(r => Number(r.om_account_id)));
+  const { queue, unchecked, replied } = welcomeQueue(subs.filter(s => activeIds.has(Number(s.om_account_id))), checks, Date.now(), recheckHours, minAgeMs);
   // OnlyMonsters erlaubt 1 Chat-Abruf pro Sekunde und Creator; Zeitbudget unter dem Vercel-Limit halten.
   const deadline = Date.now() + budgetMs;
-  const byAccount = new Map<number, typeof todo>();
-  for (const s of todo) byAccount.set(s.om_account_id, [...(byAccount.get(s.om_account_id) ?? []), s]);
+  const byAccount = new Map<number, WelcomeSub[]>();
+  for (const s of queue) byAccount.set(s.om_account_id, [...(byAccount.get(s.om_account_id) ?? []), s]);
 
   let checked = 0;
-  let postponed = 0;
   let restoredUnread = 0;
   const errors: string[] = [];
   await Promise.all([...byAccount.entries()].map(async ([accountId, list]) => {
-    for (const s of list) {
-      if (Date.now() > deadline) { postponed++; continue; }
-      try {
-        const messages = await getChatMessages(accountId, s.fan_id);
-        const r = computeWelcomeStatus(s.subscribed_at, messages);
-        const chat = computeChatState(messages);
-        // Der Abruf hat den Chat auf OnlyFans als gelesen markiert: schrieb der Fan zuletzt, wieder auf ungelesen setzen,
-        // damit die Nachricht in der Ungelesen-Liste der Chatter bleibt (Empfehlung der OnlyMonsters-Doku).
-        if (chat.fanWroteLast) {
-          await markChatUnread(accountId, s.fan_id).then(() => { restoredUnread++; },
-            e => { errors.push(`Ungelesen ${accountId}/${s.fan_id}: ${(e as Error).message}`); });
+    let next = 0, failedInRow = 0;
+    const worker = async () => {
+      for (let k = next++; k < list.length; k = next++) {
+        const s = list[k];
+        // Antwortet OnlyMonsters für diesen Creator nicht (z. B. kein Zugriff), scheitern auch die übrigen: nächster Lauf.
+        if (Date.now() > deadline || failedInRow >= WELCOME_MAX_ERRORS) break;
+        try {
+          const messages = await getChatMessages(accountId, s.fan_id);
+          const r = computeWelcomeStatus(s.subscribed_at, messages);
+          const chat = computeChatState(messages);
+          // Der Abruf hat den Chat auf OnlyFans als gelesen markiert: schrieb der Fan zuletzt, wieder auf ungelesen setzen,
+          // damit die Nachricht in der Ungelesen-Liste der Chatter bleibt (Empfehlung der OnlyMonsters-Doku).
+          if (chat.fanWroteLast) {
+            await markChatUnread(accountId, s.fan_id).then(() => { restoredUnread++; },
+              e => { errors.push(`Ungelesen ${accountId}/${s.fan_id}: ${(e as Error).message}`); });
+          }
+          await saveChatState(db, accountId, s.fan_id, chat);
+          await check(db.from('bt_welcome_status').upsert({
+            om_account_id: accountId,
+            fan_id: s.fan_id,
+            subscribed_at: s.subscribed_at,
+            status: r.status,
+            welcome_sent_at: r.welcomeSentAt,
+            welcome_is_auto: r.welcomeIsAuto,
+            first_fan_reply_at: r.firstFanReplyAt,
+            last_outgoing_at: r.lastOutgoingAt,
+            last_chatter_id: r.lastChatterId,
+            followups: r.followups,
+            last_fan_msg_at: r.lastFanMsgAt,
+            checked_at: new Date().toISOString(),
+          }, { onConflict: 'om_account_id,fan_id' }), 'Welcome-Status speichern');
+          checked++;
+          failedInRow = 0;
+        } catch (error) {
+          failedInRow++;
+          errors.push(`${accountId}/${s.fan_id}: ${error instanceof Error ? error.message : String(error)}`);
         }
-        await saveChatState(db, accountId, s.fan_id, chat);
-        await check(db.from('bt_welcome_status').upsert({
-          om_account_id: accountId,
-          fan_id: s.fan_id,
-          subscribed_at: s.subscribed_at,
-          status: r.status,
-          welcome_sent_at: r.welcomeSentAt,
-          welcome_is_auto: r.welcomeIsAuto,
-          first_fan_reply_at: r.firstFanReplyAt,
-          last_outgoing_at: r.lastOutgoingAt,
-          last_chatter_id: r.lastChatterId,
-          followups: r.followups,
-          last_fan_msg_at: r.lastFanMsgAt,
-          checked_at: new Date().toISOString(),
-        }, { onConflict: 'om_account_id,fan_id' }), 'Welcome-Status speichern');
-        checked++;
-      } catch (error) {
-        errors.push(`${accountId}/${s.fan_id}: ${error instanceof Error ? error.message : String(error)}`);
       }
-    }
+    };
+    await Promise.all(Array.from({ length: WELCOME_WORKERS }, worker));
   }));
-  return { checked, postponed, restoredUnread, skippedReplied: latest.size - todo.length, errors };
+  return { checked, unchecked, postponed: queue.length - checked, restoredUnread, skippedReplied: replied, errors };
 }
 
 // Chatter-Kennzahlen je Kalendertag (APP_TIMEZONE); der laufende Tag wird bei jedem Sync überschrieben.
@@ -553,8 +560,8 @@ export async function runSync(kind: 'cron' | 'manual', days: number, defer?: Def
       detail.welcomeCampaigns = campaigns.saved;
       detail.massMessages = mass.saved;
       errors.push(...campaigns.errors, ...mass.errors);
-      const welcome = await refreshWelcomeStatus(db, span > days ? Math.max(newSubWindowHours(), span * 24) : undefined, Math.min(140_000, deadline - Date.now() - 120_000));
-      detail.welcome = { checked: welcome.checked, postponed: welcome.postponed, restoredUnread: welcome.restoredUnread, skippedReplied: welcome.skippedReplied };
+      const welcome = await refreshWelcomeStatus(db, Math.min(140_000, deadline - Date.now() - 120_000));
+      detail.welcome = { checked: welcome.checked, unchecked: welcome.unchecked, postponed: welcome.postponed, restoredUnread: welcome.restoredUnread, skippedReplied: welcome.skippedReplied };
       errors.push(...welcome.errors.slice(0, 20));
       const chats = await refreshActiveChats(db, accounts, Math.min(45_000, deadline - Date.now() - 75_000));
       detail.activeChats = { checked: chats.checked, open: chats.open, restoredUnread: chats.restoredUnread };
@@ -617,4 +624,14 @@ export async function salesSyncedAt(db: Db) {
   const times = [(quick.data?.value as { at?: string } | null)?.at, run.data?.started_at as string | undefined]
     .filter((x): x is string => !!x && Number.isFinite(Date.parse(x)));
   return times.sort().at(-1) ?? null;
+}
+
+/** Cron: nur Welcome-Status, damit alle neuen Subs geprüft werden. Stand in bt_sync_state (welcome:last). */
+export async function syncWelcome(budgetMs: number) {
+  const db = createAdminClient();
+  const at = new Date().toISOString();
+  const result = await refreshWelcomeStatus(db, budgetMs, 3 * 3600_000);
+  const value = { at, ...result, errors: result.errors.slice(0, 20), errorCount: result.errors.length };
+  await check(db.from('bt_sync_state').upsert({ key: 'welcome:last', value, updated_at: new Date().toISOString() }, { onConflict: 'key' }), 'Stand speichern');
+  return value;
 }

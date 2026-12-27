@@ -25,6 +25,12 @@
     { "path": "/api/cron/fan-names", "schedule": "0 20 * * *" },
     { "path": "/api/cron/fan-names", "schedule": "0 21 * * *" },
     { "path": "/api/cron/fan-names", "schedule": "0 22 * * *" },
-    { "path": "/api/cron/fan-names", "schedule": "0 23 * * *" }
+    { "path": "/api/cron/fan-names", "schedule": "0 23 * * *" },
+    { "path": "/api/cron/welcome", "schedule": "0 1 * * *" },
+    { "path": "/api/cron/welcome", "schedule": "0 5 * * *" },
+    { "path": "/api/cron/welcome", "schedule": "0 9 * * *" },
+    { "path": "/api/cron/welcome", "schedule": "0 13 * * *" },
+    { "path": "/api/cron/welcome", "schedule": "0 17 * * *" },
+    { "path": "/api/cron/welcome", "schedule": "0 21 * * *" }
   ]
 }

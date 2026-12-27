@@ -146,6 +146,10 @@ Meldungen in die Team-Gruppe, Rückmeldung ins Tool (Migration 016). Ohne `TELEG
 
 ## Wie der Welcome-Status entsteht
 
+Cron `/api/cron/welcome` alle 4 Stunden (1, 5, 9, 13, 17, 21 Uhr UTC), rund 250 Chats je Creator und Lauf: zuerst nie geprüfte neue Subs der letzten
+7 Tage, danach unbeantwortete der letzten 48 Stunden erneut. Der volle Abgleich um 3 Uhr UTC prüft zusätzlich. Stand: `bt_sync_state`, `welcome:last`.
+Reihenfolge: `lib/welcome-queue.ts`.
+
 `GET /api/v0/accounts/{om_account_id}/chats/{fan_id}/messages` liefert pro Nachricht
 `is_sent_by_me`, `is_new` und `sender.type`. Live geprüft am 03.12.2026:
 
