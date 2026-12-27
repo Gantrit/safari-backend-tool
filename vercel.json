@@ -2,6 +2,14 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "regions": ["dub1"],
   "crons": [
-    { "path": "/api/cron/sync", "schedule": "0 3 * * *" }
+    { "path": "/api/cron/sync", "schedule": "0 3 * * *" },
+    { "path": "/api/cron/fan-names", "schedule": "0 0 * * *" },
+    { "path": "/api/cron/fan-names", "schedule": "0 2 * * *" },
+    { "path": "/api/cron/fan-names", "schedule": "0 5 * * *" },
+    { "path": "/api/cron/fan-names", "schedule": "0 8 * * *" },
+    { "path": "/api/cron/fan-names", "schedule": "0 11 * * *" },
+    { "path": "/api/cron/fan-names", "schedule": "0 14 * * *" },
+    { "path": "/api/cron/fan-names", "schedule": "0 17 * * *" },
+    { "path": "/api/cron/fan-names", "schedule": "0 20 * * *" }
   ]
 }

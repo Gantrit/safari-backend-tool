@@ -1,4 +1,5 @@
 import { requirePage } from '@/components/app-shell';
+import { refreshShownNames } from '@/lib/fan-names';
 import { DateRangePicker } from '@/components/date-range';
 import { RefreshButton } from '@/components/refresh-button';
 import { FilterLinks } from '@/components/filters';
@@ -82,6 +83,7 @@ export default async function Spenders({ searchParams }: { searchParams: Promise
   const perCreator = topPerCreator(rows, creators.filter(c => fc === null || c.om_account_id === fc).map(c => c.om_account_id));
   const tops = perCreator.flatMap(p => (p.top ? [p.top] : []));
   const [names, syncedAt] = await Promise.all([loadFanNames(db, [...shown, ...tops]), salesSyncedAt(createAdminClient())]);
+  refreshShownNames([...shown, ...tops], names);
 
   // Im Hintergrund: Käufe heute nachladen (höchstens alle 10 Min.) und Notizen der gezeigten Pflicht-Spender prüfen,
   // deren Prüfung älter als 30 Min. ist oder vor ihrem letzten Kauf lief. Nur OnlyMonsters-Lesezugriffe, kein Chat wird gelesen.

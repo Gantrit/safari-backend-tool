@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { refreshShownNames } from '@/lib/fan-names';
 import { notFound } from 'next/navigation';
 import { requirePage } from '@/components/app-shell';
 import { DateRangePicker } from '@/components/date-range';
@@ -21,6 +22,9 @@ import { loadFanNames, loadTargets } from '@/lib/settings-data';
 import { loadAllAccounts, loadRoster } from '@/lib/roster';
 import { noteToText } from '@/lib/targets';
 import { addDays, mondayOf, planDueDay } from '@/lib/mass-plan';
+
+// Zeit für das Nachladen der Fan-Namen im Hintergrund (nach der Antwort).
+export const maxDuration = 90;
 
 export const dynamic = 'force-dynamic';
 
@@ -136,6 +140,7 @@ export default async function CreatorPage({ params, searchParams }: { params: Pr
       return jobs;
     })),
   ]);
+  refreshShownNames(shown.map(r => r.f), names);
   // Angeheftete zuerst, dann neueste.
   for (const list of notesOf.values()) list.sort((a, b) => Number(b.pinned) - Number(a.pinned) || Date.parse(b.updated_at) - Date.parse(a.updated_at));
 

@@ -200,6 +200,12 @@ http.createServer(async (req, res) => {
     // OnlyMonsters: Notizen eines Fans
     const notes = path.match(/^\/api\/v0\/accounts\/(\d+)\/fans\/(\d+)\/notes$/);
     if (notes) return send(res, 200, { items: Number(notes[2]) % 2 ? [{ id: 'n1', title: 'Likes', note: 'Feet, gym pics', pinned: true, updated_at: new Date().toISOString() }] : [] });
+    // OnlyMonsters: Fan-Namen (vergebener Name und Username); Fans ohne beides heißen dort „Nick …“
+    const fan = path.match(/^\/api\/v0\/accounts\/(\d+)\/fans\/(\d+)$/);
+    if (fan) {
+      const known = db.bt_fans.find(f => String(f.om_account_id) === fan[1] && f.fan_id === fan[2]);
+      return send(res, 200, { username: known?.username ?? null, custom_name: known?.custom_name ?? (known?.username ? null : `Nick ${fan[2]}`) });
+    }
     // OnlyMonsters: Chat-Nachrichten (Fan schrieb vor 3 Tagen, wir danach) und mark-as-unread
     if (/^\/api\/v0\/accounts\/\d+\/chats\/\d+\/messages$/.test(path)) {
       const at = (ms) => new Date(Date.now() - ms).toISOString();

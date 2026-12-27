@@ -60,9 +60,10 @@ async function omGet<T>(path: string, query: Record<string, string | number | un
 // Einige Endpunkte erlauben nur 1 Anfrage pro Sekunde und Creator-Account.
 const lastCall = new Map<string, number>();
 async function perAccount<T>(key: string, fn: () => Promise<T>) {
-  const wait = (lastCall.get(key) ?? 0) + 1050 - Date.now();
-  if (wait > 0) await sleep(wait);
-  lastCall.set(key, Date.now());
+  // Platz sofort reservieren, damit auch gleichzeitige Aufrufer den Abstand einhalten.
+  const at = Math.max(Date.now(), (lastCall.get(key) ?? 0) + 1050);
+  lastCall.set(key, at);
+  if (at > Date.now()) await sleep(at - Date.now());
   return fn();
 }
 

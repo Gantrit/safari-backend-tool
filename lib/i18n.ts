@@ -88,7 +88,6 @@ const en = {
     fanCols: { fan: 'Fan', creator: 'Creator', subscribed: 'Subscribed', group: 'New / returning', sub: 'Subscription', welcome: 'Welcome message', lastChatter: 'Last chatter' },
     free: 'Free/Trial', pending: 'Not checked yet', replyAt: 'Reply', checked: 'checked', openChat: 'Open chat', noLink: 'no link', noRows: 'No subs for this filter.',
     footnote: 'The fan list shows every new sub of the range, first-time and returning, so the filters add up to the numbers above. Returning fans usually get no auto welcome message; for them the tool checks whether they saw or answered any message from us since they subscribed again. “Seen” means OnlyFans shows two ticks on at least one of our messages since the sub. New subs are re-checked for 48 hours, later replies come via webhook. “Copy chat link” copies the OnlyFans chat link: in the OnlyMonsters browser open the creator, press Ctrl+L (Mac: ⌘+L), paste, Enter. OnlyMonsters has no public link that opens a chat directly from outside.',
-    fanFallback: (id: string) => `Fan ${id}`,
   },
   welcome: {
     title: 'Welcome Messages',
@@ -306,7 +305,6 @@ const de: Dict = {
     fanCols: { fan: 'Fan', creator: 'Creator', subscribed: 'Abonniert', group: 'Neu / Rückkehrer', sub: 'Abo', welcome: 'Welcome-Message', lastChatter: 'Letzter Chatter' },
     free: 'Gratis/Trial', pending: 'Noch nicht geprüft', replyAt: 'Antwort', checked: 'geprüft', openChat: 'Chat öffnen', noLink: 'kein Link', noRows: 'Keine Subs für diesen Filter.',
     footnote: 'Die Fan-Liste zeigt jedes neue Abo im Zeitraum, Erst-Abos und Rückkehrer, damit die Filter zu den Zahlen oben passen. Rückkehrer bekommen meist keine automatische Welcome-Message; bei ihnen prüft das Tool, ob sie seit dem erneuten Abo eine Nachricht von uns gesehen oder beantwortet haben. „Gesehen“ heißt: OnlyFans zeigt zwei Haken bei mindestens einer unserer Nachrichten seit dem Abo. Neue Abos werden 48 Stunden lang nachgeprüft, spätere Antworten kommen über den Webhook. „Chat-Link kopieren“ kopiert den OnlyFans-Chat-Link: im OnlyMonsters-Browser den Creator öffnen, Strg+L (Mac: ⌘+L), einfügen, Enter. OnlyMonsters hat keinen öffentlichen Link, der einen Chat direkt von außen öffnet.',
-    fanFallback: (id: string) => `Fan ${id}`,
   },
   welcome: {
     title: 'Welcome-Messages',

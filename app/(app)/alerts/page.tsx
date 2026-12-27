@@ -1,4 +1,5 @@
 import { requirePage } from '@/components/app-shell';
+import { refreshShownNames } from '@/lib/fan-names';
 import { DateRangePicker } from '@/components/date-range';
 import { RefreshButton } from '@/components/refresh-button';
 import { FilterLinks } from '@/components/filters';
@@ -14,6 +15,9 @@ import { compactAge } from '@/lib/time';
 import { fanAlerts, sortTodos, TODO_TYPES, todoTypeOf, welcomeAlerts, type Alert, type ChatStateRow, type TodoType, type WelcomeRow } from '@/lib/insights';
 import { loadFanNames, loadNotesFields, loadSpent, loadTargets } from '@/lib/settings-data';
 import { buildSpenderRows, needsNotes, spendByFan, type NotesCheck, type Tx } from '@/lib/spenders';
+
+// Zeit für das Nachladen der Fan-Namen im Hintergrund (nach der Antwort).
+export const maxDuration = 90;
 
 export const dynamic = 'force-dynamic';
 
@@ -119,6 +123,7 @@ export default async function Alerts({ searchParams }: { searchParams: Promise<R
       for (const c of (data ?? []) as { om_account_id: number; fan_id: string; last_chatter_id: number }[]) chatterOf.set(key(c), Number(c.last_chatter_id));
     }),
   ]);
+  refreshShownNames(shown, names);
 
   // Erinnerung fürs Team: neue Subs im Zeitraum und wie viele auf die Welcome-Message antworteten.
   const firstInRange = welcome.filter(w => w.subscribed_at >= range.fromIso && w.subscribed_at <= range.toIso && firstTime.has(key(w)));

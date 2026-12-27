@@ -1,4 +1,5 @@
 import { requirePage } from '@/components/app-shell';
+import { refreshShownNames } from '@/lib/fan-names';
 import { DateRangePicker } from '@/components/date-range';
 import { RefreshButton } from '@/components/refresh-button';
 import { FilterLinks } from '@/components/filters';
@@ -12,6 +13,9 @@ import { resolveRange, rangeQuery } from '@/lib/range';
 import { getT } from '@/lib/i18n-server';
 import { fmtNum } from '@/lib/i18n';
 import { noteToText } from '@/lib/targets';
+
+// Zeit für das Nachladen der Fan-Namen im Hintergrund (nach der Antwort).
+export const maxDuration = 90;
 
 export const dynamic = 'force-dynamic';
 
@@ -52,6 +56,7 @@ export default async function Notes({ searchParams }: { searchParams: Promise<Re
   const shown = view === 'all' ? rows : rows.filter(r => { const k = `${key(r)}:${r.source}`; if (seen.has(k)) return false; seen.add(k); return true; });
   const list = shown.slice(0, 300);
   const names = await loadFanNames(db, list);
+  refreshShownNames(list, names);
   const aiOn = !!process.env.ANTHROPIC_API_KEY;
   const baseParams = { ...rangeQuery(range), fc: params.fc, src: params.src, view: params.view, q: q || undefined };
   const num = (v: number) => fmtNum(t.lang, v);

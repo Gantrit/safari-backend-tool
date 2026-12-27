@@ -1,4 +1,6 @@
 import { requirePage } from '@/components/app-shell';
+import { refreshShownNames } from '@/lib/fan-names';
+import { fanLabel, loadFanNames } from '@/lib/settings-data';
 import { FilterLinks } from '@/components/filters';
 import { hrefWith } from '@/lib/url';
 import { DateRangePicker } from '@/components/date-range';
@@ -16,11 +18,13 @@ import { chatUrl, omChatUrl, type WelcomeStatus } from '@/lib/welcome';
 import { ChatActions } from '@/components/chat-actions';
 import { Fragment } from 'react';
 
+// Zeit für das Nachladen der Fan-Namen im Hintergrund (nach der Antwort).
+export const maxDuration = 90;
+
 export const dynamic = 'force-dynamic';
 
 type Sub = { om_account_id: number; fan_id: string; subscribed_at: string; price_gross: number | null; type: string | null; action: string | null };
 type Welcome = { om_account_id: number; fan_id: string; subscribed_at: string; status: WelcomeStatus; first_fan_reply_at: string | null; last_chatter_id: number | null; checked_at: string };
-type Fan = { om_account_id: number; fan_id: string; username: string | null; custom_name: string | null };
 type Status = ReplyStatus;
 
 const FILTERS = ['open', 'unseen', 'seen', 'replied', 'all'] as const;
@@ -107,11 +111,8 @@ export default async function NewSubs({ searchParams }: { searchParams: Promise<
       || ORDER[a.status] - ORDER[b.status] || Date.parse(b.s.subscribed_at) - Date.parse(a.s.subscribed_at));
   const rowsPerCreator = listRows.reduce((m, e) => m.set(e.s.om_account_id, (m.get(e.s.om_account_id) ?? 0) + 1), new Map<number, number>());
   const shown = listRows.slice(0, MAX_ROWS);
-  const fanIds = [...new Set(shown.map(e => e.s.fan_id))];
-  const fans = fanIds.length
-    ? await selectAll<Fan>((a, b) => db.from('bt_fans').select('om_account_id, fan_id, username, custom_name').in('fan_id', fanIds).range(a, b))
-    : [];
-  const fanByKey = new Map(fans.map(f => [`${f.om_account_id}:${f.fan_id}`, f]));
+  const fanByKey = await loadFanNames(db, shown.map(e => e.s));
+  refreshShownNames(shown.map(e => e.s), fanByKey);
   const creatorById = new Map(creators.map(c => [c.om_account_id, c]));
   const memberName = new Map((members.data ?? []).map(m => [Number(m.id), m.custom_name || m.name]));
 
@@ -224,7 +225,7 @@ export default async function NewSubs({ searchParams }: { searchParams: Promise<
             const creator = creatorById.get(s.om_account_id);
             const link = creator ? chatUrl(creator.platform, s.fan_id) : null;
             const fan = fanByKey.get(`${s.om_account_id}:${s.fan_id}`);
-            const fanName = fan?.custom_name || fan?.username || L.fanFallback(s.fan_id);
+            const fanName = fanLabel(fan, s.fan_id);
             const newCreator = i === 0 || shown[i - 1].s.om_account_id !== s.om_account_id;
             const cc = creatorCounts.get(s.om_account_id);
             const omLink = creator && link ? omChatUrl(omTemplate, { fanId: s.fan_id, omAccountId: s.om_account_id, platformAccountId: creator.platform_account_id, username: fan?.username ?? null }) : null;
@@ -233,7 +234,7 @@ export default async function NewSubs({ searchParams }: { searchParams: Promise<
                 {creatorLabel(creator)}<span className="muted small">{rowsPerCreator.get(s.om_account_id) ?? 0} {L.fanListShown} · {L.creatorHead(cc?.total ?? 0, cc?.open ?? 0)}</span>
               </th></tr>}
               <tr className="fan-row">
-                <td><strong>{fanName}</strong>{fan?.username && fan.username !== fanName && <div className="muted small">@{fan.username}</div>}<FanNotes account={s.om_account_id} fan={s.fan_id} lang={t.lang} ai={!!process.env.ANTHROPIC_API_KEY} /></td>
+                <td><strong>{fanName}</strong>{fan?.username && `@${fan.username}` !== fanName && <div className="muted small">@{fan.username}</div>}<FanNotes account={s.om_account_id} fan={s.fan_id} lang={t.lang} ai={!!process.env.ANTHROPIC_API_KEY} /></td>
                 <td><Ago iso={s.subscribed_at} now={now} lang={t.lang} /><div className="muted small"><LocalTime lang={t.lang} iso={s.subscribed_at} withDate /></div></td>
                 <td><span className={`pill group-${group}`}>{L.groupShort[group]}</span></td>
                 <td>{s.price_gross === 0 ? L.free : s.price_gross != null ? `$${s.price_gross}` : '—'}{s.type && <div className="muted small">{s.type}</div>}</td>

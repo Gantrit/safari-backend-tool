@@ -114,6 +114,16 @@ aus der OnlyMonsters-API; OnlyFans wird nie direkt angesprochen.
   Fokus zurück) und sind am Handy ein Blatt von unten. Menü am Handy eingeklappt (`components/sidebar.tsx`). Angeklickte Filter sind sofort markiert
   (`data-target`). Übergänge 120–180 ms (`--fast`, `--slow`), aus bei „Bewegung reduzieren“.
 
+## Fan-Namen
+
+Angezeigt wird überall der Name, den die Chatter in OnlyMonsters vergeben (`custom_name`, neben dem Stift), sonst `@username`, sonst „Fan <ID>“
+(`fanLabel` in `lib/fan-name-queue.ts`). Der OnlyFans-Profilname (in OnlyMonsters in Klammern) kommt nicht über die API.
+OnlyMonsters liefert Namen nur einzeln (`GET …/fans/{fan}`, 1 pro Sekunde und Creator), daher zwei Wege nach `bt_fans`:
+
+- Cron `/api/cron/fan-names` achtmal am Tag: erst Käufer ohne Namen (höchste Ausgaben zuerst), dann aktive Chats, Abonnenten, zuletzt alte Namen.
+  Stand und Fehler des letzten Laufs: `bt_sync_state`, key `fannames:last`.
+- Seiten mit Fan-Listen (`refreshShownNames`) holen fehlende oder über 24 Std. alte Namen der gezeigten Fans im Hintergrund; der nächste Aufruf zeigt sie.
+
 ## Wie der Welcome-Status entsteht
 
 `GET /api/v0/accounts/{om_account_id}/chats/{fan_id}/messages` liefert pro Nachricht
@@ -208,6 +218,6 @@ für spontane Browser-Checks durch Claude.
 
 - OnlyMonsters erlaubt 1 Chat-Abruf pro Sekunde und Creator. Ein Abgleich prüft deshalb höchstens
   ca. 200 Sekunden lang; Rest wird beim nächsten Lauf geprüft (nie geprüfte Subs zuerst).
-- Vercel Hobby erlaubt nur einen täglichen Cron. Zwischen den Läufen halten Webhooks
+- Vercel Hobby erlaubt je Cron-Eintrag nur einen Lauf am Tag (mehrere Einträge zu verschiedenen Uhrzeiten gehen). Zwischen den Abgleichen halten Webhooks
   „beantwortet“ aktuell; „gesehen“ kommt nur per Abgleich (Button oder Cron).
 - Umsatz = Summe der OnlyMonsters-Transaktionen (brutto laut OM, inkl. Abos, PPV, Trinkgeld).
