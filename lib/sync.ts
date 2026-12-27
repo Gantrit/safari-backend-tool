@@ -5,6 +5,7 @@ import { dayRangeUtc } from '@/lib/time';
 import { computeChatState, computeWelcomeStatus } from '@/lib/welcome';
 import { checkNotes, parseNotesTemplate } from '@/lib/targets';
 import { checkSpenderNotes, collectOmNotes, saveOmNotes } from '@/lib/notes-store';
+import { catchUpDays, planCreators, rangeStart, type StoredCreator } from '@/lib/creator-sync';
 import { mergeChatState, pickChatsToRefresh } from '@/lib/insights';
 
 type Db = ReturnType<typeof createAdminClient>;
@@ -30,9 +31,21 @@ async function check<T extends { error: { message: string } | null }>(promise: P
   return result;
 }
 
+/** errors: ein Creator, der sich nicht umhängen lässt, wird übersprungen, statt den ganzen Abgleich zu stoppen. */
 export async function syncCreators(db: Db) {
-  const accounts = await listAccounts();
-  if (!accounts.length) throw new Error('OnlyMonsters lieferte keine Accounts');
+  const listed = await listAccounts();
+  if (!listed.length) throw new Error('OnlyMonsters lieferte keine Accounts');
+  const { data: stored } = await check(db.from('bt_creators').select('om_account_id, platform, platform_account_id, active, updated_at'), 'Creator lesen');
+  const plan = planCreators(listed, (stored ?? []) as StoredCreator[]);
+  const errors: string[] = [];
+  const blocked = new Set<number>();
+  // In OnlyMonsters neu verbunden = neue ID: vorhandene Daten auf die neue ID umhängen (Migration 015).
+  for (const { from, to } of plan.rekey) {
+    const { error } = await db.rpc('bt_rekey_creator', { p_old: from, p_new: to });
+    if (error) { blocked.add(to); errors.push(`Creator ${from} → ${to} umhängen: ${error.message}`); }
+  }
+  const accounts = plan.accounts.filter(a => !blocked.has(a.id));
+  if (!accounts.length) throw new Error(errors.join('; '));
   await check(db.from('bt_creators').upsert(accounts.map(a => ({
     om_account_id: a.id,
     platform: a.platform.toLowerCase(),
@@ -48,7 +61,7 @@ export async function syncCreators(db: Db) {
     .not('om_account_id', 'in', `(${accounts.map(a => a.id).join(',')})`).eq('active', true), 'Creator deaktivieren');
   const { data: hidden } = await db.from('bt_creators').select('om_account_id').eq('archived', true);
   const skip = new Set((hidden ?? []).map(r => Number(r.om_account_id)));
-  return accounts.filter(a => !skip.has(a.id));
+  return { accounts: accounts.filter(a => !skip.has(a.id)), resumeFrom: plan.resumeFrom, rekeyed: plan.rekey.filter(k => !blocked.has(k.to)), errors };
 }
 
 export async function syncMembers(db: Db) {
@@ -499,6 +512,10 @@ type Defer = (task: () => Promise<void>) => void;
 // damit "Jetzt aktualisieren" nach wenigen Sekunden fertig ist.
 export async function runSync(kind: 'cron' | 'manual', days: number, defer?: Defer) {
   const db = createAdminClient();
+  // Nach fehlgeschlagenen Läufen weiter zurückgehen, damit keine Tage fehlen.
+  const { data: good } = await db.from('bt_sync_runs').select('started_at').in('status', ['success', 'partial'])
+    .order('started_at', { ascending: false }).limit(1).maybeSingle();
+  const span = catchUpDays(days, good?.started_at as string | undefined);
   const { data: run, error: runError } = await db.from('bt_sync_runs').insert({ kind }).select('id').single();
   // Ohne Schreibrecht (z. B. falscher Service-Role-Key) sofort abbrechen statt minutenlang OnlyMonsters abzufragen.
   if (runError) throw new Error(`Supabase-Schreibzugriff fehlgeschlagen (SUPABASE_SERVICE_ROLE_KEY prüfen): ${runError.message}`);
@@ -511,19 +528,23 @@ export async function runSync(kind: 'cron' | 'manual', days: number, defer?: Def
   };
   let accounts: OmAccount[];
   try {
-    accounts = await syncCreators(db);
+    const creators = await syncCreators(db);
+    accounts = creators.accounts;
+    errors.push(...creators.errors);
     detail.creators = accounts.length;
+    detail.days = span;
+    if (creators.rekeyed.length) detail.rekeyed = creators.rekeyed;
     const end = new Date().toISOString();
-    const start = new Date(Date.now() - days * 86400_000).toISOString();
+    const start = Date.now() - span * 86400_000;
     const perAccount: Record<string, unknown> = {};
     const { count } = await db.from('bt_chatter_daily').select('day', { count: 'exact', head: true });
     // Rate-Limit gilt pro Creator: Creator parallel abfragen, Chatter-Kennzahlen gleichzeitig.
     await Promise.all([
       syncMembers(db).then(n => { detail.members = n; }, e => { errors.push(`Mitarbeiter: ${(e as Error).message}`); }),
-      ...accounts.map(account => syncAccountRange(db, account, start, end)
+      ...accounts.map(account => syncAccountRange(db, account, rangeStart(start, creators.resumeFrom.get(account.id)), end)
         .then(r => { perAccount[account.username ?? String(account.id)] = r; }, e => { errors.push(`${account.username ?? account.id}: ${(e as Error).message}`); })),
       // täglicher Cron und der erste Lauf holen 30 Tage nach, der Button nur die letzten Tage
-      syncChatterDays(db, kind === 'cron' || !count ? 30 : days)
+      syncChatterDays(db, kind === 'cron' || !count ? 30 : span)
         .then(n => { detail.chatterRows = n; }, e => { errors.push(`Chatter: ${(e as Error).message}`); }),
     ]);
     detail.accounts = perAccount;
@@ -541,7 +562,7 @@ export async function runSync(kind: 'cron' | 'manual', days: number, defer?: Def
       detail.welcomeCampaigns = campaigns.saved;
       detail.massMessages = mass.saved;
       errors.push(...campaigns.errors, ...mass.errors);
-      const welcome = await refreshWelcomeStatus(db, undefined, Math.min(140_000, deadline - Date.now() - 120_000));
+      const welcome = await refreshWelcomeStatus(db, span > days ? Math.max(newSubWindowHours(), span * 24) : undefined, Math.min(140_000, deadline - Date.now() - 120_000));
       detail.welcome = { checked: welcome.checked, postponed: welcome.postponed, restoredUnread: welcome.restoredUnread, skippedReplied: welcome.skippedReplied };
       errors.push(...welcome.errors.slice(0, 20));
       const chats = await refreshActiveChats(db, accounts, Math.min(45_000, deadline - Date.now() - 75_000));
@@ -590,10 +611,9 @@ export async function syncRecentSales(db: Db, hours = 26, minEveryMin = 10) {
   const at = new Date().toISOString();
   // Zuerst den Zeitstempel setzen: gleichzeitige Seitenaufrufe starten keinen zweiten Abgleich.
   await db.from('bt_sync_state').upsert({ key: SALES_KEY, value: { at }, updated_at: at }, { onConflict: 'key' });
-  const accounts = await syncCreators(db);
-  const start = new Date(Date.now() - hours * 3600_000).toISOString();
-  const errors: string[] = [];
-  await Promise.all(accounts.map(a => syncAccountRange(db, a, start, at).catch(e => { errors.push(`${a.username ?? a.id}: ${(e as Error).message}`); })));
+  const { accounts, resumeFrom, errors } = await syncCreators(db);
+  const start = Date.now() - hours * 3600_000;
+  await Promise.all(accounts.map(a => syncAccountRange(db, a, rangeStart(start, resumeFrom.get(a.id)), at).catch(e => { errors.push(`${a.username ?? a.id}: ${(e as Error).message}`); })));
   return { skipped: false, errors };
 }
 
