@@ -168,8 +168,9 @@ export async function getChatHistory(omAccountId: number, fanId: string, max = 3
   return all.slice(0, max);
 }
 
+// Limit laut Doku: 1 Anfrage pro Sekunde für alle Creator zusammen (Endpunkt-Limit), unabhängig von den Chat-Abrufen.
 export function getFan(omAccountId: number, fanId: string) {
-  return perAccount(`account:${omAccountId}`, () =>
+  return perAccount('fans', () =>
     omGet<{ username?: string | null; custom_name?: string | null }>(
       `/api/v0/accounts/${omAccountId}/fans/${encodeURIComponent(fanId)}`,
     ))

@@ -14,17 +14,19 @@ export const nameIsStale = (updatedAt: string | null | undefined, now: number, h
 };
 
 /**
- * Reihenfolge eines Creators: Käufer ohne Namen (höchste Ausgaben zuerst), aktive Chats (Name älter als 20 Std.),
- * Abonnenten ohne Namen, danach Käufer, deren Name älter als 7 Tage ist (älteste zuerst).
- * `known` = Fan-ID → letzter Abgleich; `buyers` ist nach Ausgaben sortiert.
+ * Reihenfolge über alle Creator zusammen (OnlyMonsters erlaubt insgesamt 1 Abruf pro Sekunde): neue Subs ohne Namen, Käufer ohne Namen
+ * (höchste Ausgaben zuerst), aktive Chats (Name älter als 20 Std.), übrige Abonnenten ohne Namen, danach Käufer, deren Name
+ * älter als 7 Tage ist (älteste zuerst). Alle Einträge sind Schlüssel "account:fan"; `known` = Schlüssel → letzter Abgleich.
  */
-export function fanNameQueue(input: { buyers: string[]; active: string[]; subscribers: string[]; known: Map<string, string | null> }, now: number) {
-  const { buyers, active, subscribers, known } = input;
-  const at = (id: string) => Date.parse(known.get(id) ?? '') || 0;
+export function fanNameQueue(input: { fresh: string[]; buyers: { key: string; spent: number }[]; active: string[]; subscribers: string[]; known: Map<string, string | null> }, now: number) {
+  const { fresh, active, subscribers, known } = input;
+  const buyers = [...input.buyers].sort((a, b) => b.spent - a.spent).map(b => b.key);
+  const at = (key: string) => Date.parse(known.get(key) ?? '') || 0;
   return [...new Set([
-    ...buyers.filter(id => !known.has(id)),
-    ...active.filter(id => nameIsStale(known.get(id), now, 20)).sort((a, b) => at(a) - at(b)),
-    ...subscribers.filter(id => !known.has(id)),
-    ...buyers.filter(id => known.has(id) && nameIsStale(known.get(id), now, 7 * 24)).sort((a, b) => at(a) - at(b)),
+    ...fresh.filter(key => !known.has(key)),
+    ...buyers.filter(key => !known.has(key)),
+    ...active.filter(key => nameIsStale(known.get(key), now, 20)).sort((a, b) => at(a) - at(b)),
+    ...subscribers.filter(key => !known.has(key)),
+    ...buyers.filter(key => known.has(key) && nameIsStale(known.get(key), now, 7 * 24)).sort((a, b) => at(a) - at(b)),
   ])];
 }

@@ -3,7 +3,7 @@ import { syncFanNames } from '@/lib/fan-names';
 
 export const maxDuration = 300;
 
-// Vercel Cron (mehrmals täglich): Namen, die die Chatter ihren Fans in OnlyMonsters geben. 1 Abruf pro Sekunde und Creator.
+// Vercel Cron (stündlich, ein Eintrag je Stunde): Namen, die die Chatter ihren Fans in OnlyMonsters geben.
 export async function GET(request: Request) {
   const secret = process.env.CRON_SECRET;
   if (!secret || request.headers.get('authorization') !== `Bearer ${secret}`) {

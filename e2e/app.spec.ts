@@ -383,9 +383,7 @@ test('Fan names: the name given by the chatters is shown, missing names load in 
   expect((await request.get('/api/cron/fan-names')).status()).toBe(401);
   const run = await request.get('/api/cron/fan-names', { headers: { authorization: 'Bearer mock' }, timeout: 150_000 });
   expect(run.status()).toBe(200);
-  const accounts = Object.values((await run.json()).accounts) as { open: number; errors: string[] }[];
-  expect(accounts.length).toBe(3);
-  for (const a of accounts) expect(a).toMatchObject({ open: 0, errors: [] });
+  expect(await run.json()).toMatchObject({ open: 0, errors: [] });
 });
 
 test('Fan Priority: waiting fans first, list and spender filters narrow the list', async ({ page }) => {

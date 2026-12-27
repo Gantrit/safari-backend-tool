@@ -1,6 +1,6 @@
 import 'server-only';
 import { createAdminClient } from '@/lib/supabase/server';
-import { getChatMessages, getChatMessagesPage, getFan, getFanNotes, listAccounts, listActiveFans, listAutoMessageCampaigns, listMassMessages, listMembers, listPriorityCampaigns, listUserMetrics, listSubscriptions, listTransactions, markChatUnread, type OmAccount } from '@/lib/om';
+import { getChatMessages, getChatMessagesPage, getFanNotes, listAccounts, listActiveFans, listAutoMessageCampaigns, listMassMessages, listMembers, listPriorityCampaigns, listUserMetrics, listSubscriptions, listTransactions, markChatUnread, type OmAccount } from '@/lib/om';
 import { dayRangeUtc } from '@/lib/time';
 import { computeChatState, computeWelcomeStatus } from '@/lib/welcome';
 import { checkNotes, parseNotesTemplate } from '@/lib/targets';
@@ -208,6 +208,7 @@ export async function backfillFanChats(db: Db, accounts: OmAccount[], deadline: 
   return { checked, restoredUnread, open, errors };
 }
 
+// Fan-Namen holt lib/fan-names.ts (eigenes Limit).
 // Prüft für alle Subs im Fenster den Welcome-Status. Bereits beantwortete Abos werden übersprungen.
 export async function refreshWelcomeStatus(db: Db, hours = newSubWindowHours(), budgetMs = 200_000) {
   const since = new Date(Date.now() - hours * 3600_000).toISOString();
@@ -227,8 +228,6 @@ export async function refreshWelcomeStatus(db: Db, hours = newSubWindowHours(), 
   const done = new Set((existing ?? [])
     .filter(e => e.status === 'replied')
     .map(e => `${e.om_account_id}:${e.fan_id}:${Date.parse(e.subscribed_at)}`));
-  const { data: knownFans } = await check(db.from('bt_fans').select('om_account_id, fan_id, username'), 'Fans lesen');
-  const named = new Set((knownFans ?? []).filter(f => f.username).map(f => `${f.om_account_id}:${f.fan_id}`));
 
   // Nie geprüfte Subs zuerst, danach die am längsten nicht geprüften.
   const lastChecked = new Map((existing ?? []).map(e => [`${e.om_account_id}:${e.fan_id}`, Date.parse(e.checked_at)]));
@@ -272,14 +271,6 @@ export async function refreshWelcomeStatus(db: Db, hours = newSubWindowHours(), 
           last_fan_msg_at: r.lastFanMsgAt,
           checked_at: new Date().toISOString(),
         }, { onConflict: 'om_account_id,fan_id' }), 'Welcome-Status speichern');
-        if (!named.has(`${accountId}:${s.fan_id}`)) {
-          // Fan-Name ist nur Komfort: ein Fehler hier darf den Welcome-Status nicht als Fehler zählen.
-          const fan = await getFan(accountId, s.fan_id).catch(() => null);
-          if (fan) await check(db.from('bt_fans').upsert({
-            om_account_id: accountId, fan_id: s.fan_id, username: fan.username ?? null, custom_name: fan.custom_name ?? null,
-            updated_at: new Date().toISOString(),
-          }, { onConflict: 'om_account_id,fan_id' }), 'Fan speichern');
-        }
         checked++;
       } catch (error) {
         errors.push(`${accountId}/${s.fan_id}: ${error instanceof Error ? error.message : String(error)}`);
