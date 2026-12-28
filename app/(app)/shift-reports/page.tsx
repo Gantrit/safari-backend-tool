@@ -31,13 +31,13 @@ export default async function ShiftReports({ searchParams }: { searchParams: Pro
   ]);
   const creator = roster.find(c => c.slug === params.c)?.slug ?? null;
   const shift = SHIFTS.find(s => String(s) === params.s) ?? null;
-  const rows = (await selectAll<ShiftReport>((a, b) => {
+  const rows = (await selectAll<ShiftReport>(() => {
     let q = db.from('bt_shift_reports').select(COLS).gte('day', range.fromDay).lte('day', range.toDay);
     if (!isAdmin) q = q.eq('created_by', member.email);
     if (creator) q = q.eq('creator_slug', creator);
     if (shift) q = q.eq('shift', shift);
-    return q.order('day', { ascending: false }).order('shift', { ascending: false }).order('id').range(a, b);
-  })).map(r => ({ ...r, day: String(r.day).slice(0, 10), gross: numOrNull(r.gross), net: numOrNull(r.net) }));
+    return q.order('day', { ascending: false }).order('shift', { ascending: false });
+  }, ['id'])).map(r => ({ ...r, day: String(r.day).slice(0, 10), gross: numOrNull(r.gross), net: numOrNull(r.net) }));
 
   const nameOf = new Map(roster.map(c => [c.slug, c.name]));
   const people = new Map(((teamRes?.data ?? []) as { email: string; name: string | null }[]).map(p => [p.email, p.name || p.email]));

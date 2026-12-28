@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getTeamMember } from '@/lib/auth';
+import { FAN_PAGES, guard, readJson } from '@/lib/api-guard';
 import { createAdminClient } from '@/lib/supabase/server';
 import { parseFanRef } from '@/lib/fan-notes';
 import { createAiNote } from '@/lib/notes-store';
@@ -8,15 +8,15 @@ import { AiNotConfigured, AiRefused } from '@/lib/ai-notes';
 // Bis zu 3 Chat-Seiten (1 Anfrage/Sekunde je Creator) plus KI-Antwort.
 export const maxDuration = 120;
 
-// KI-Zusammenfassung eines Fan-Chats erzeugen und speichern. Für alle Team-Mitglieder (Chatter brauchen sie beim Arbeiten).
+// KI-Zusammenfassung eines Fan-Chats erzeugen und speichern. Für alle mit Recht auf eine Seite, die Fans zeigt.
 export async function POST(request: Request) {
-  const member = await getTeamMember();
-  if ('error' in member) return NextResponse.json({ error: member.error }, { status: member.status });
-  const body = await request.json().catch(() => ({})) as { account?: unknown; fan?: unknown };
+  const g = await guard(FAN_PAGES);
+  if (g.res) return g.res;
+  const body = await readJson(request) ?? {};
   const ref = parseFanRef(body.account, body.fan);
   if (!ref) return NextResponse.json({ error: 'account and fan required' }, { status: 400 });
   try {
-    const note = await createAiNote(createAdminClient(), ref.account, ref.fan, member.email);
+    const note = await createAiNote(createAdminClient(), ref.account, ref.fan, g.member.email);
     return NextResponse.json({ note });
   } catch (error) {
     if (error instanceof AiNotConfigured) return NextResponse.json({ error: error.message, code: 'not_configured' }, { status: 503 });

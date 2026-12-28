@@ -45,7 +45,7 @@ async function enqueue(db: Db, rows: NewAlert[]) {
 
 /** Schickt wartende Meldungen, je Chat höchstens MAX_PER_MINUTE pro Minute. Der Rest geht beim nächsten Aufruf raus. */
 async function flush(db: Db) {
-  await db.from('bt_telegram_alerts').update({ status: 'expired' }).eq('status', 'queued').lt('created_at', new Date(Date.now() - 3600_000).toISOString());
+  await db.from('bt_telegram_alerts').update({ status: 'expired' }).in('status', ['queued', 'sending']).lt('created_at', new Date(Date.now() - 3600_000).toISOString());
   for (const chat of await activeChats(db)) {
     const { count } = await db.from('bt_telegram_alerts').select('id', { count: 'exact', head: true })
       .eq('chat_id', chat.chat_id).gte('sent_at', new Date(Date.now() - 60_000).toISOString());
@@ -83,8 +83,8 @@ async function waitingFans(db: Db, now: number): Promise<Alert[] | null> {
   const since = new Date(now - WAIT_MAX_HOURS * 3600_000).toISOString();
   const [targets, chats, done] = await Promise.all([
     loadTargets(db),
-    selectAll<ChatStateRow>((a, b) => db.from('bt_chat_state').select('om_account_id, fan_id, last_fan_msg_at, last_our_msg_at, last_ppv_sent_at, last_ppv_price')
-      .gte('last_fan_msg_at', since).order('om_account_id').order('fan_id').range(a, b)),
+    selectAll<ChatStateRow>(() => db.from('bt_chat_state').select('om_account_id, fan_id, last_fan_msg_at, last_our_msg_at, last_ppv_sent_at, last_ppv_price')
+      .gte('last_fan_msg_at', since), ['om_account_id', 'fan_id']),
     db.from('bt_telegram_alerts').select('om_account_id, fan_id, since').eq('status', 'done').gte('since', since),
   ]);
   const handled = handledFilter(done.data ?? []);

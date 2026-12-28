@@ -68,12 +68,12 @@ export async function syncFanNames(budgetMs: number) {
   const lists = await Promise.all((await activeAccounts(db)).map(async acc => {
     const key = (fanId: string | number) => `${acc}:${fanId}`;
     const [buyers, subscribers, known, state] = await Promise.all([
-      selectAll<{ fan_id: string; spent: number }>((a, b) => db.from('bt_fan_summary').select('fan_id, spent').eq('om_account_id', acc).gt('spent', 0)
-        .order('spent', { ascending: false }).order('fan_id').range(a, b)),
-      selectAll<{ fan_id: string; last_join_at: string | null }>((a, b) => db.from('bt_fan_summary').select('fan_id, last_join_at').eq('om_account_id', acc).gt('expires_at', nowIso)
-        .order('last_join_at', { ascending: false, nullsFirst: false }).order('fan_id').range(a, b)),
-      selectAll<{ fan_id: string; updated_at: string | null }>((a, b) => db.from('bt_fans').select('fan_id, updated_at').eq('om_account_id', acc)
-        .order('fan_id').range(a, b)),
+      selectAll<{ fan_id: string; spent: number }>(() => db.from('bt_fan_summary').select('fan_id, spent').eq('om_account_id', acc).gt('spent', 0)
+        .order('spent', { ascending: false }), ['om_account_id', 'fan_id']),
+      selectAll<{ fan_id: string; last_join_at: string | null }>(() => db.from('bt_fan_summary').select('fan_id, last_join_at').eq('om_account_id', acc).gt('expires_at', nowIso)
+        .order('last_join_at', { ascending: false, nullsFirst: false }), ['om_account_id', 'fan_id']),
+      selectAll<{ fan_id: string; updated_at: string | null }>(() => db.from('bt_fans').select('fan_id, updated_at').eq('om_account_id', acc)
+        , ['om_account_id', 'fan_id']),
       db.from('bt_sync_state').select('value').eq('key', `active_fans:${acc}`).maybeSingle(),
     ]);
     return {

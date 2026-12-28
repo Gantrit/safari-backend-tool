@@ -9,3 +9,5 @@ Lies zuerst `README.md`. Plan und Entscheidungen: Claude-Doc „Safari Studios B
 - Fehlende Daten als `—` zeigen, nie still als 0.
 - Nach Änderungen: `npm run typecheck && npm run lint && npm test && npm run build`.
 - UI-Änderungen: Klick-Tests in `e2e/` mitpflegen (`npm run e2e`, siehe README). Neue Buttons/Filter dort ergänzen.
+- Listen immer mit `selectAll(() => …, [Primärschlüssel])` laden: Supabase liefert höchstens 1000 Zeilen, ohne eindeutige Sortierung fehlen Zeilen oder kommen doppelt.
+- Datum und Uhrzeit nur über `lib/time.ts` und `fmtStamp` (Berliner Zeit, zwischengespeicherte Formate); nie `new Intl.DateTimeFormat` in einer Schleife.

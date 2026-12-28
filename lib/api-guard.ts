@@ -3,6 +3,9 @@ import { NextResponse } from 'next/server';
 import { getTeamMember } from '@/lib/auth';
 import type { PageKey } from '@/lib/access';
 
+/** Seiten, auf denen Fans mit Notizen und KI-Zusammenfassung stehen. */
+export const FAN_PAGES: PageKey[] = ['spenders', 'fans', 'notes', 'creators', 'subs'];
+
 /** Für API-Routen: angemeldet, im Team und mit Recht auf eine der Seiten. Gibt die Person oder eine fertige Fehlerantwort zurück. */
 export async function guard(pages: PageKey[], adminOnly = false) {
   const member = await getTeamMember();

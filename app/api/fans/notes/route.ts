@@ -1,13 +1,13 @@
 import { NextResponse } from 'next/server';
-import { getTeamMember } from '@/lib/auth';
+import { FAN_PAGES, guard } from '@/lib/api-guard';
 import { getFanNotes } from '@/lib/om';
 import { createAdminClient } from '@/lib/supabase/server';
 import { saveNotesCheck, saveOmNotes } from '@/lib/notes-store';
 
-// Notizen eines Fans aus OnlyMonsters, nur für Team-Mitglieder; liest OM nur und kopiert die Notizen nach bt_fan_notes.
+// Notizen eines Fans aus OnlyMonsters, nur mit Recht auf eine Seite, die Fans zeigt; liest OM nur und kopiert die Notizen nach bt_fan_notes.
 export async function GET(request: Request) {
-  const member = await getTeamMember();
-  if ('error' in member) return NextResponse.json({ error: member.error }, { status: member.status });
+  const g = await guard(FAN_PAGES);
+  if (g.res) return g.res;
   const url = new URL(request.url);
   const account = Number(url.searchParams.get('account'));
   const fan = url.searchParams.get('fan') ?? '';

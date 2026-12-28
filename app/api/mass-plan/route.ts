@@ -84,23 +84,27 @@ export async function POST(request: Request) {
       } else {
         // Vorwoche kopieren: Texte und Instructions als Vorlage, Status zurück auf „geplant“, keine OM-Verknüpfung.
         const prev = addDays(monday, -7);
-        const { data } = await db.from('bt_mm_plan').select('day, slot, kind, text, instruction, duration, time_of_day, price')
+        const { data, error } = await db.from('bt_mm_plan').select('day, slot, kind, text, instruction, duration, time_of_day, price')
           .eq('creator_slug', creator.slug).gte('day', prev).lte('day', addDays(prev, 6));
+        if (error) return bad(error.message, 500);
         incoming = (data ?? []).map(r => cleanSlotInput({ ...r, day: addDays(String(r.day), 7), status: 'planned' }));
       }
       const rows = incoming.filter((r): r is NonNullable<typeof r> => !!r && days.has(r.day));
       if (!rows.length) return bad(body.action === 'copy' ? 'The week before has no plan' : 'No rows for this week', 422);
-      const { data: current } = await db.from('bt_mm_plan').select('id, day, slot').eq('creator_slug', creator.slug).gte('day', monday).lte('day', addDays(monday, 6));
+      const { data: current, error: readError } = await db.from('bt_mm_plan').select('id, day, slot').eq('creator_slug', creator.slug).gte('day', monday).lte('day', addDays(monday, 6));
+      if (readError) return bad(readError.message, 500);
       const taken = new Map((current ?? []).map(r => [`${r.day}|${r.slot}`, r.id as string]));
       let saved = 0, kept = 0;
       for (const r of rows) {
         const id = taken.get(`${r.day}|${r.slot}`);
         if (id && !replace) { kept++; continue; }
         const row = { ...r, status: 'planned', om_account_id: null, om_mass_id: null, creator_slug: creator.slug, updated_by: member.email, updated_at: now };
-        const { error } = id
-          ? await db.from('bt_mm_plan').update(row).eq('id', id)
-          : await db.from('bt_mm_plan').insert({ ...row, created_by: member.email, created_at: now });
+        const { data: stored, error } = id
+          ? await db.from('bt_mm_plan').update(row).eq('id', id).select('id').single()
+          : await db.from('bt_mm_plan').insert({ ...row, created_by: member.email, created_at: now }).select('id').single();
         if (error) return bad(error.message, 500);
+        // Steht derselbe Platz zweimal in der Einfügung, trifft die zweite Zeile jetzt diesen Eintrag statt am Schlüssel zu scheitern.
+        taken.set(`${r.day}|${r.slot}`, stored.id as string);
         saved++;
       }
       await touchWeek(db, creator.slug, monday, member.email);

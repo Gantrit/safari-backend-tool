@@ -1,5 +1,5 @@
 // Zeiträume für alle Kennzahlen. Tagesgrenze ist immer 0 Uhr in der App-Zeitzone (Europe/Berlin).
-import { dayStartUtc } from './time.ts';
+import { dayKeyIn, dayStartUtc, isDay } from './time.ts';
 
 export type RangeKey = 'today' | 'yesterday' | '7d' | '30d' | 'this_week' | 'last_week' | 'this_month' | 'last_month' | 'all' | 'custom';
 // Schnellleiste: Today, Yesterday, 7 days; alles andere im Menü „More“.
@@ -19,11 +19,8 @@ export type DateRange = {
   hourly: boolean; // nur ein Tag: Graphen pro Stunde
 };
 
-const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
-
-export function dayKeyIn(at: number | string | Date, tz: string) {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(at));
-}
+/** Längster eigener Zeitraum: zehn Jahre. */
+const MAX_DAYS = 3660;
 
 export function addDays(day: string, n: number) {
   return new Date(Date.parse(`${day}T12:00:00Z`) + n * 86400_000).toISOString().slice(0, 10);
@@ -31,7 +28,7 @@ export function addDays(day: string, n: number) {
 
 export function daysBetween(from: string, to: string) {
   const out: string[] = [];
-  for (let d = from; d <= to && out.length < 3660; d = addDays(d, 1)) out.push(d);
+  for (let d = from; d <= to && out.length < MAX_DAYS; d = addDays(d, 1)) out.push(d);
   return out;
 }
 
@@ -57,11 +54,13 @@ export function resolveRange(params: { range?: string; from?: string; to?: strin
   const key = (params.range && KEYS.has(params.range) ? params.range : fallback) as RangeKey;
   let from: string, to: string;
   if (key === 'custom') {
-    from = params.from && DAY_RE.test(params.from) ? params.from : today;
-    to = params.to && DAY_RE.test(params.to) ? params.to : from;
+    from = isDay(params.from) ? params.from : today;
+    to = isDay(params.to) ? params.to : from;
     if (to < from) [from, to] = [to, from];
     if (to > today) to = today;
     if (from > to) from = to;
+    const oldest = addDays(to, 1 - MAX_DAYS);
+    if (from < oldest) from = oldest;
   } else {
     [from, to] = bounds(key, today);
   }
@@ -72,6 +71,15 @@ export function resolveRange(params: { range?: string; from?: string; to?: strin
     toIso: new Date(Math.min(nextStart - 1, Math.max(now, dayStartUtc(to, tz).getTime()))).toISOString(),
     hourly: from === to,
   };
+}
+
+/**
+ * Liegt der Zeitpunkt im Zeitraum? Als Zeit verglichen, nicht als Text: Supabase schreibt „…00:00:00+00:00“, fromIso endet auf „.000Z“,
+ * dadurch fiele ein Verkauf genau um Mitternacht heraus.
+ */
+export function inRange(iso: string, r: Pick<DateRange, 'fromIso' | 'toIso'>) {
+  const at = Date.parse(iso);
+  return at >= Date.parse(r.fromIso) && at <= Date.parse(r.toIso);
 }
 
 // Zum Vergleich: gleich langer Zeitraum direkt davor.

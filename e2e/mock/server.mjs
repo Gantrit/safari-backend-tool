@@ -10,10 +10,18 @@ const db = seed();
 const outbox = [];
 // Tabellen, deren Lesezugriffe gerade scheitern sollen (Test der Fehlerseite): /__mock/fail?table=…, ohne table wieder aus.
 let failTable = null;
+// Lesezugriffe je Tabelle (/__mock/reads?table=…): So wartet ein Test auf Arbeit im Hintergrund statt auf die Uhr.
+const reads = {};
 // Telegram: gesendete und geänderte Nachrichten (/__mock/telegram) und die angemeldete Webhook-Adresse.
 let telegram = { url: '', calls: [] };
 // Spalten mit Standardwert in der Datenbank, auf die sich die App verlässt.
 const DEFAULTS = { bt_telegram_chats: () => ({ kinds: ['waiting', 'purchase'] }), bt_telegram_alerts: () => ({ status: 'queued' }) };
+// Eindeutige Spalten laut supabase/migrations, damit doppelte Einträge auch hier scheitern.
+const UNIQUE = {
+  bt_mm_plan: ['creator_slug', 'day', 'slot'], bt_mm_week: ['creator_slug', 'week_start'], bt_shift_reports: ['day', 'shift', 'creator_slug', 'created_by'],
+  bt_checklist_marks: ['day', 'owner', 'item_id', 'section', 'subject'], bt_team_members: ['email'],
+};
+const MAX_ROWS = 1000;
 const INITIAL_USERS = USERS.map(u => ({ ...u }));
 
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
@@ -44,6 +52,8 @@ const cmpVal = (a, b) => {
   if (/^\d{4}-\d{2}-\d{2}/.test(String(a)) && !Number.isNaN(da) && !Number.isNaN(dbb)) return da - dbb;
   return String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0;
 };
+/** Anfrage, die auch das echte Supabase ablehnen würde oder die der Mock nicht kennt: Antwort 400 statt still alles durchzulassen. */
+class BadRequest extends Error {}
 function matches(row, col, expr) {
   let negate = false;
   if (expr.startsWith('not.')) { negate = true; expr = expr.slice(4); }
@@ -63,13 +73,18 @@ function matches(row, col, expr) {
     case 'like': { const re = new RegExp(`^${raw.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/[*%]/g, '.*')}$`); ok = v != null && re.test(String(v)); break; }
     case 'ilike': { const re = new RegExp(`^${raw.replace(/\\([%_\\])/g, '$1').replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/[*%]/g, '.*')}$`, 'i'); ok = v != null && re.test(String(v)); break; }
     case 'cs': { const want = raw.replace(/^\{|\}$/g, '').split(','); ok = Array.isArray(v) && want.every(w => v.map(String).includes(w)); break; }
-    default: ok = true;
+    default: throw new BadRequest(`mock: filter "${op}" on ${col} is not implemented`);
   }
   return negate ? !ok : ok;
 }
 const RESERVED = new Set(['select', 'order', 'limit', 'offset', 'on_conflict', 'columns']);
+// or=(spalte.op.wert,spalte.op.wert); Klammern innerhalb der Werte braucht die App nicht.
+const matchesAny = (row, expr) => expr.replace(/^\(|\)$/g, '').split(',').some(part => {
+  const dot = part.indexOf('.');
+  return matches(row, part.slice(0, dot), part.slice(dot + 1));
+});
 function filterRows(rows, params) {
-  return rows.filter(r => [...params.entries()].every(([k, v]) => RESERVED.has(k) || matches(r, k, v)));
+  return rows.filter(r => [...params.entries()].every(([k, v]) => RESERVED.has(k) || (k === 'or' ? matchesAny(r, v) : matches(r, k, v))));
 }
 function orderRows(rows, order) {
   if (!order) return rows;
@@ -84,15 +99,17 @@ async function body(req) {
 }
 
 async function rest(req, res, table, params) {
-  db[table] ??= [];
+  if (!db[table]) return send(res, 404, { code: 'PGRST205', message: `mock: table ${table} is not in seed.mjs` });
   const prefer = req.headers.prefer || '';
   const wantsObject = (req.headers.accept || '').includes('vnd.pgrst.object');
   if (req.method === 'GET' || req.method === 'HEAD') {
+    reads[table] = (reads[table] ?? 0) + 1;
     let rows = orderRows(filterRows(db[table], params), params.get('order'));
     const total = rows.length;
     const offset = Number(params.get('offset') || 0);
-    const limit = params.has('limit') ? Number(params.get('limit')) : undefined;
-    rows = rows.slice(offset, limit === undefined ? undefined : offset + limit);
+    // Wie Supabase: nie mehr als 1000 Zeilen auf einmal.
+    const limit = Math.min(params.has('limit') ? Number(params.get('limit')) : MAX_ROWS, MAX_ROWS);
+    rows = rows.slice(offset, offset + limit);
     if (wantsObject) return rows.length === 1 ? send(res, 200, rows[0]) : send(res, 406, { code: 'PGRST116', message: 'JSON object requested, multiple (or no) rows returned' });
     const counted = prefer.includes('count=exact');
     const range = rows.length ? `${offset}-${offset + rows.length - 1}` : '*';
@@ -106,7 +123,8 @@ async function rest(req, res, table, params) {
     const ignore = prefer.includes('ignore-duplicates');
     const out = [];
     for (const row of input) {
-      const existing = keys.length ? db[table].find(r => keys.every(k => String(r[k]) === String(row[k]))) : null;
+      const unique = keys.length ? keys : UNIQUE[table];
+      const existing = unique?.length ? db[table].find(r => unique.every(k => String(r[k]) === String(row[k]))) : null;
       if (existing && merge) { Object.assign(existing, row); out.push(existing); }
       else if (existing && ignore) continue;
       else if (existing) return send(res, 409, { code: '23505', message: 'duplicate key value violates unique constraint' });
@@ -184,7 +202,7 @@ async function auth(req, res, path, params) {
     const b = await body(req);
     const email = String(b?.email || '').toLowerCase();
     if (USERS.some(u => u.email === email)) return send(res, 422, { code: 'email_exists', msg: 'A user with this email address has already been registered' });
-    const u = { id: `u-${USERS.length + 1}`, email, password: null };
+    const u = { id: crypto.randomUUID(), email, password: null };
     USERS.push(u);
     outbox.push({ type: 'invite', email, redirect_to: params.get('redirect_to') });
     return send(res, 200, authUser(u));
@@ -200,10 +218,11 @@ http.createServer(async (req, res) => {
     if (path === '/__mock/outbox') return send(res, 200, outbox);
     if (path === '/__mock/fail') { failTable = url.searchParams.get('table'); return send(res, 200, { failTable }); }
     if (failTable && path === `/rest/v1/${failTable}`) return send(res, 500, { code: '57014', message: 'canceling statement due to statement timeout' });
+    if (path === '/__mock/reads') return send(res, 200, reads[url.searchParams.get('table')] ?? 0);
     if (path === '/__mock/telegram') return send(res, 200, telegram);
     if (path === '/__mock/reset') { failTable = null; telegram = { url: '', calls: [] }; Object.assign(db, seed()); outbox.length = 0; USERS.splice(0, USERS.length, ...INITIAL_USERS.map(u => ({ ...u }))); return send(res, 200, { ok: true }); }
-    if (path.startsWith('/rest/v1/')) return rest(req, res, decodeURIComponent(path.slice('/rest/v1/'.length)), url.searchParams);
-    if (path.startsWith('/auth/v1/')) return auth(req, res, path, url.searchParams);
+    if (path.startsWith('/rest/v1/')) return await rest(req, res, decodeURIComponent(path.slice('/rest/v1/'.length)), url.searchParams);
+    if (path.startsWith('/auth/v1/')) return await auth(req, res, path, url.searchParams);
     const tg = path.match(/^\/bot[^/]+\/(\w+)$/);
     if (tg) {
       const params = await body(req);
@@ -232,6 +251,8 @@ http.createServer(async (req, res) => {
     if (/^\/api\/v0\/accounts\/\d+\/chats\/\d+\/mark-as-unread$/.test(path)) return send(res, 204);
     return send(res, 404, { message: `mock: ${path} not found` });
   } catch (e) {
-    send(res, 500, { message: String(e) });
+    const known = e instanceof BadRequest;
+    if (!known) console.error(req.method, req.url, e);
+    if (!res.headersSent) send(res, known ? 400 : 500, { message: e instanceof Error ? e.message : String(e) });
   }
 }).listen(PORT, '127.0.0.1', () => console.log(`supabase/OM mock on http://127.0.0.1:${PORT}`));

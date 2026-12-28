@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveRange, previousRange } from '../lib/range.ts';
+import { inRange, previousRange, resolveRange } from '../lib/range.ts';
 
 const TZ = 'Europe/Berlin';
 // Freitag, 04.12.2026, 03:15 Berlin (02:15 UTC)
@@ -42,4 +42,23 @@ test('custom range is ordered and capped at today', () => {
 test('previous range has the same length', () => {
   const p = previousRange(resolveRange({ range: '7d' }, NOW, TZ), TZ);
   assert.deepEqual([p.fromDay, p.toDay], ['2026-11-21', '2026-11-27']);
+});
+
+test('impossible days in the address fall back instead of breaking the page', () => {
+  const r = resolveRange({ range: 'custom', from: '2026-02-31', to: '2026-13-45' }, NOW, TZ);
+  assert.deepEqual([r.fromDay, r.toDay], ['2026-12-04', '2026-12-04']);
+});
+
+test('a very old start is cut to ten years, days and start match', () => {
+  const r = resolveRange({ range: 'custom', from: '0001-01-01', to: '2026-12-04' }, NOW, TZ);
+  assert.equal(r.days.length, 3660);
+  assert.equal(r.days[0], r.fromDay);
+  assert.equal(r.days.at(-1), '2026-12-04');
+});
+
+test('a sale exactly at midnight belongs to the new day, whatever the timestamp looks like', () => {
+  const r = resolveRange({}, NOW, TZ);
+  assert.equal(inRange('2026-12-03T23:00:00+00:00', r), true);
+  assert.equal(inRange('2026-12-04T00:00:00+01:00', r), true);
+  assert.equal(inRange('2026-12-03T22:59:59.999+00:00', r), false);
 });

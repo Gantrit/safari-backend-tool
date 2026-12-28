@@ -6,7 +6,9 @@ import { computeChatState } from '@/lib/welcome';
 import { checkNotes, mergeTargets, parseNotesTemplate, type NotesField } from '@/lib/targets';
 import { aiFieldList, chatTranscript, noteText, normalizeFields } from '@/lib/fan-notes';
 import { summarizeChat, AI_MODEL, AiNotConfigured } from '@/lib/ai-notes';
-import { loadSetting, saveChatState, syncRecentSales } from '@/lib/sync';
+import { saveChatState, syncRecentSales } from '@/lib/sync';
+import { loadSetting } from '@/lib/settings-data';
+import { selectAll } from '@/lib/select-all';
 
 type Db = ReturnType<typeof createAdminClient>;
 
@@ -112,11 +114,10 @@ export function needsNotesCheck(checkedAt: string | null | undefined, lastBuyAt:
 export async function checkSpenderNotes(db: Db, deadline: number) {
   const targets = mergeTargets(await loadSetting(db, 'targets'));
   const since = new Date(Date.now() - 3 * 86400_000).toISOString();
-  const { data: tx, error } = await db.from('bt_transactions').select('om_account_id, fan_id, occurred_at')
-    .gte('occurred_at', since).not('fan_id', 'is', null).order('occurred_at', { ascending: false }).limit(5000);
-  if (error) return { checked: 0, open: 0, errors: [`Käufe lesen: ${error.message}`] };
+  const tx = await selectAll<FanKey & { occurred_at: string }>(() => db.from('bt_transactions').select('om_account_id, fan_id, occurred_at')
+    .gte('occurred_at', since).not('fan_id', 'is', null).order('occurred_at', { ascending: false }), ['id']);
   const lastBuy = new Map<string, FanKey & { at: string }>();
-  for (const t of tx ?? []) {
+  for (const t of tx) {
     const k = `${t.om_account_id}:${t.fan_id}`;
     if (!lastBuy.has(k)) lastBuy.set(k, { om_account_id: t.om_account_id, fan_id: String(t.fan_id), at: t.occurred_at });
   }

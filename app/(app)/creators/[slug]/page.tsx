@@ -11,7 +11,7 @@ import { AddFanNote, DeleteFanNote } from '@/components/creator-notes';
 import { RosterForm } from '@/components/roster-form';
 import { Age } from '@/components/local-time';
 import { createClient } from '@/lib/supabase/server';
-import { APP_TZ, dayKey, isSale, isTip, loadCreators, requestTime, type Creator } from '@/lib/data';
+import { APP_TZ, dayKey, isSale, isTip, loadCreators, requestTime, selectAll, type Creator } from '@/lib/data';
 import { resolveRange, rangeQuery } from '@/lib/range';
 import { getT } from '@/lib/i18n-server';
 import { workDict } from '@/lib/i18n-work';
@@ -63,8 +63,8 @@ export default async function CreatorPage({ params, searchParams }: { params: Pr
   const limit = Math.min(500, Math.max(PAGE, Number(sp.n) || PAGE));
 
   // Alle Notizen dieser Accounts: Schlüssel der Fans mit Notizen (für Filter) und Notizen der gezeigten Fans.
-  const noteKeysP = acc.length ? Promise.all(acc.map(a => db.from('bt_fan_notes').select('om_account_id, fan_id').eq('om_account_id', a).limit(10000)))
-    .then(rs => new Set(rs.flatMap(r => (r.data ?? []) as { om_account_id: number; fan_id: string }[]).map(key))) : Promise.resolve(new Set<string>());
+  const noteKeysP = acc.length ? selectAll<{ om_account_id: number; fan_id: string }>(() => db.from('bt_fan_notes').select('om_account_id, fan_id').in('om_account_id', acc), ['id'])
+    .then(rows => new Set(rows.map(key))) : Promise.resolve(new Set<string>());
 
   // Suche nach Name: bt_fans (username / custom_name), dann deren Ausgaben.
   const searchKeysP = q && acc.length ? Promise.all(acc.flatMap(a => (['username', 'custom_name'] as const).map(col =>
@@ -126,13 +126,13 @@ export default async function CreatorPage({ params, searchParams }: { params: Pr
       const jobs: Promise<void>[] = [];
       for (let i = 0; i < ids.length; i += 150) {
         const part = ids.slice(i, i + 150);
-        jobs.push(Promise.resolve(db.from('bt_fan_notes').select('id, om_account_id, fan_id, source, title, note, summary, fields, pinned, created_by, updated_at')
-          .eq('om_account_id', a).in('fan_id', part).order('updated_at', { ascending: false }).limit(2000)).then(({ data }) => {
-          for (const n of (data ?? []) as NoteRow[]) (notesOf.get(key(n)) ?? notesOf.set(key(n), []).get(key(n))!).push(n);
+        jobs.push(selectAll<NoteRow>(() => db.from('bt_fan_notes').select('id, om_account_id, fan_id, source, title, note, summary, fields, pinned, created_by, updated_at')
+          .eq('om_account_id', a).in('fan_id', part).order('updated_at', { ascending: false }), ['id']).then(rows => {
+          for (const n of rows) (notesOf.get(key(n)) ?? notesOf.set(key(n), []).get(key(n))!).push(n);
         }));
-        jobs.push(Promise.resolve(db.from('bt_transactions').select('om_account_id, fan_id, amount, type').eq('om_account_id', a).in('fan_id', part)
-          .gte('occurred_at', range.fromIso).lte('occurred_at', range.toIso).limit(5000)).then(({ data }) => {
-          for (const x of (data ?? []) as { om_account_id: number; fan_id: string; amount: number; type: string | null }[]) {
+        jobs.push(selectAll<{ om_account_id: number; fan_id: string; amount: number; type: string | null }>(() => db.from('bt_transactions').select('om_account_id, fan_id, amount, type')
+          .eq('om_account_id', a).in('fan_id', part).gte('occurred_at', range.fromIso).lte('occurred_at', range.toIso), ['id']).then(rows => {
+          for (const x of rows) {
             if (isSale(x.type) || isTip(x.type)) inRange.set(key(x), (inRange.get(key(x)) ?? 0) + Number(x.amount));
           }
         }));

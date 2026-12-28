@@ -15,7 +15,7 @@ import { NavLink } from '@/components/nav-pending';
 import { historyLoadedSince, loadTargets } from '@/lib/settings-data';
 import { fmtShortDay, fmtWeekday } from '@/lib/i18n';
 import { addDays } from '@/lib/range';
-import { hrefWith } from '@/lib/url';
+import { accountParam, hrefWith } from '@/lib/url';
 
 export const dynamic = 'force-dynamic';
 
@@ -39,26 +39,26 @@ export default async function Insights({ searchParams }: { searchParams: Promise
   const now = requestTime();
   const range = resolveRange(params, now, APP_TZ, 'today');
   const prev = previousRange(range, APP_TZ);
-  const creatorFilter = params.creator ? Number(params.creator) : null;
+  const creatorFilter = accountParam(params.creator);
   const db = await createClient();
   const byCreator = <Q,>(q: Q): Q => creatorFilter === null ? q : (q as unknown as { eq: (c: string, v: number) => Q }).eq('om_account_id', creatorFilter);
   const targets = await loadTargets(db);
 
   const [creators, subs, welcome, txs, prevTxs, mass, fanSums, historySince] = await Promise.all([
     loadCreators(db),
-    selectAll<Sub>((a, b) => byCreator(db.from('bt_subscriptions').select('om_account_id, fan_id, subscribed_at, expires_at, price_gross, action, type')
-      .gte('subscribed_at', range.fromIso).lte('subscribed_at', range.toIso).eq('action', 'subscribe')).order('subscribed_at').range(a, b)),
-    selectAll<Welcome>((a, b) => byCreator(db.from('bt_welcome_status').select('om_account_id, fan_id, subscribed_at, status, followups, welcome_sent_at')
-      .gte('subscribed_at', range.fromIso).lte('subscribed_at', range.toIso)).range(a, b)),
+    selectAll<Sub>(() => byCreator(db.from('bt_subscriptions').select('om_account_id, fan_id, subscribed_at, expires_at, price_gross, action, type')
+      .gte('subscribed_at', range.fromIso).lte('subscribed_at', range.toIso).eq('action', 'subscribe')).order('subscribed_at'), ['id']),
+    selectAll<Welcome>(() => byCreator(db.from('bt_welcome_status').select('om_account_id, fan_id, subscribed_at, status, followups, welcome_sent_at')
+      .gte('subscribed_at', range.fromIso).lte('subscribed_at', range.toIso)), ['om_account_id', 'fan_id']),
     // Käufe der neuen Subs können nach dem Zeitraum liegen: bis jetzt laden.
-    selectAll<Tx>((a, b) => byCreator(db.from('bt_transactions').select('om_account_id, fan_id, amount, type, occurred_at')
-      .gte('occurred_at', range.fromIso)).order('occurred_at').range(a, b)),
-    selectAll<Tx>((a, b) => byCreator(db.from('bt_transactions').select('om_account_id, fan_id, amount, type, occurred_at')
-      .gte('occurred_at', prev.fromIso).lte('occurred_at', prev.toIso)).range(a, b)),
-    selectAll<Mass>((a, b) => byCreator(db.from('bt_mass_messages').select('om_account_id, kind, id, text, name, sent, viewed, purchased, purchased_gross')
-      .gte('created_at', range.fromIso).lte('created_at', range.toIso)).range(a, b)),
-    selectAll<FanSum>((a, b) => byCreator(db.from('bt_fan_summary').select('om_account_id, fan_id, sales, tips, last_sale_at, expires_at')
-      .gte('total', targets.big_spender_min)).range(a, b)),
+    selectAll<Tx>(() => byCreator(db.from('bt_transactions').select('om_account_id, fan_id, amount, type, occurred_at')
+      .gte('occurred_at', range.fromIso)).order('occurred_at'), ['id']),
+    selectAll<Tx>(() => byCreator(db.from('bt_transactions').select('om_account_id, fan_id, amount, type, occurred_at')
+      .gte('occurred_at', prev.fromIso).lte('occurred_at', prev.toIso)), ['id']),
+    selectAll<Mass>(() => byCreator(db.from('bt_mass_messages').select('om_account_id, kind, id, text, name, sent, viewed, purchased, purchased_gross')
+      .gte('created_at', range.fromIso).lte('created_at', range.toIso)), ['om_account_id', 'kind', 'id']),
+    selectAll<FanSum>(() => byCreator(db.from('bt_fan_summary').select('om_account_id, fan_id, sales, tips, last_sale_at, expires_at')
+      .gte('spent', targets.big_spender_min)), ['om_account_id', 'fan_id']),
     historyLoadedSince(db),
   ]);
 
@@ -108,15 +108,15 @@ export default async function Insights({ searchParams }: { searchParams: Promise
     && (!f.expires_at || Date.parse(f.expires_at) > now)
     && (!f.last_sale_at || now - Date.parse(f.last_sale_at) > targets.whale_no_ppv_days * 86400_000)).length;
 
-  const inRange = (x: Tx) => x.occurred_at <= range.toIso;
+  const beforeEnd = (x: Tx) => Date.parse(x.occurred_at) <= Date.parse(range.toIso);
   const findings = buildFindings({
     welcome: welcomeIn, mass: massIn, scripts, trial: trialIn, chatters: [], whalesNoPpv,
     notes: { total: 0, checked: 0, complete: 0 },
-    revenue: { now: txs.filter(inRange).reduce((a, x) => a + Number(x.amount), 0), prev: prevTxs.reduce((a, x) => a + Number(x.amount), 0) },
+    revenue: { now: txs.filter(beforeEnd).reduce((a, x) => a + Number(x.amount), 0), prev: prevTxs.reduce((a, x) => a + Number(x.amount), 0) },
     newSubs: { now: subs.length, prev: 0 },
   }, targets).filter(f => SHOWN_AREAS.has(f.area));
   const count = (l: Level) => findings.filter(f => f.level === l).length;
-  const baseParams = { ...rangeQuery(range), creator: params.creator };
+  const baseParams = { ...rangeQuery(range), creator: creatorFilter?.toString() };
   // Tagesleiste: heute und die 6 Tage davor, je ein Klick.
   const today = dayKey(now);
   const dayLinks = Array.from({ length: 7 }, (_, i) => addDays(today, -i)).map((d, i) => ({
@@ -139,7 +139,7 @@ export default async function Insights({ searchParams }: { searchParams: Promise
       </div>
     </div>
     <div className="filters">
-      <FilterLinks base="/insights" param="creator" current={params.creator ?? ''} params={baseParams}
+      <FilterLinks base="/insights" param="creator" current={creatorFilter?.toString() ?? ''} params={baseParams}
         options={[{ value: '', label: t.common.allCreators }, ...creators.map(c => ({ value: String(c.om_account_id), label: creatorLabel(c) }))]} />
     </div>
 

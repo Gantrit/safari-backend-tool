@@ -13,6 +13,7 @@ import { resolveRange, rangeQuery } from '@/lib/range';
 import { getT } from '@/lib/i18n-server';
 import { fmtNum } from '@/lib/i18n';
 import { noteToText } from '@/lib/targets';
+import { accountParam } from '@/lib/url';
 
 // Zeit für das Nachladen der Fan-Namen im Hintergrund (nach der Antwort).
 export const maxDuration = 90;
@@ -31,22 +32,22 @@ export default async function Notes({ searchParams }: { searchParams: Promise<Re
   const N = t.notes.page;
   const now = requestTime();
   const range = resolveRange(params, now, APP_TZ, '30d');
-  const fc = params.fc && Number.isFinite(Number(params.fc)) ? Number(params.fc) : null;
+  const fc = accountParam(params.fc);
   const src = params.src === 'ai' || params.src === 'om' || params.src === 'manual' ? params.src : 'all';
   const view = params.view === 'all' ? 'all' : 'latest';
   const q = (params.q ?? '').trim().slice(0, 80);
   const db = await createClient();
   const [creators, rows] = await Promise.all([
     loadCreators(db),
-    selectAll<NoteRow>((a, b) => {
+    selectAll<NoteRow>(() => {
       // Zeitraum nach letzter Änderung: in OM bearbeitete Notizen zählen am Tag der Änderung.
       let query = db.from('bt_fan_notes').select('id, om_account_id, fan_id, source, title, note, summary, fields, pinned, created_by, message_count, created_at, updated_at')
         .gte('updated_at', range.fromIso).lte('updated_at', range.toIso);
       if (fc !== null) query = query.eq('om_account_id', fc);
       if (src !== 'all') query = query.eq('source', src);
       if (q) query = query.ilike('note', `%${q.replace(/[%_\\]/g, m => `\\${m}`)}%`);
-      return query.order('updated_at', { ascending: false }).range(a, b);
-    }),
+      return query.order('updated_at', { ascending: false });
+    }, ['id']),
   ]);
   const creatorOf = new Map(creators.map(c => [c.om_account_id, c]));
   const key = (r: NoteRow) => `${r.om_account_id}:${r.fan_id}`;
@@ -58,7 +59,7 @@ export default async function Notes({ searchParams }: { searchParams: Promise<Re
   const names = await loadFanNames(db, list);
   refreshShownNames(list, names);
   const aiOn = !!process.env.ANTHROPIC_API_KEY;
-  const baseParams = { ...rangeQuery(range), fc: params.fc, src: params.src, view: params.view, q: q || undefined };
+  const baseParams = { ...rangeQuery(range), fc: fc?.toString(), src: params.src, view: params.view, q: q || undefined };
   const num = (v: number) => fmtNum(t.lang, v);
 
   return <>
@@ -74,7 +75,7 @@ export default async function Notes({ searchParams }: { searchParams: Promise<Re
     </div>
     {!aiOn && <p className="notice small">{N.notConfigured}</p>}
     <div className="filters">
-      <FilterLinks base="/notes" param="fc" current={params.fc ?? ''} params={baseParams}
+      <FilterLinks base="/notes" param="fc" current={fc?.toString() ?? ''} params={baseParams}
         options={[{ value: '', label: t.common.allCreators }, ...creators.map(c => ({ value: String(c.om_account_id), label: creatorLabel(c) }))]} />
       <FilterLinks base="/notes" param="src" current={src === 'all' ? '' : src} params={baseParams}
         options={[{ value: '', label: N.source.all }, { value: 'manual', label: N.source.manual }, { value: 'ai', label: N.source.ai }, { value: 'om', label: N.source.om }]} />

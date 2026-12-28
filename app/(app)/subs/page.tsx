@@ -2,7 +2,7 @@ import { requirePage } from '@/components/app-shell';
 import { refreshShownNames } from '@/lib/fan-names';
 import { fanLabel, loadFanNames } from '@/lib/settings-data';
 import { FilterLinks } from '@/components/filters';
-import { hrefWith } from '@/lib/url';
+import { accountParam, hrefWith } from '@/lib/url';
 import { DateRangePicker } from '@/components/date-range';
 import { RefreshButton } from '@/components/refresh-button';
 import { FanNotes } from '@/components/fan-notes';
@@ -27,7 +27,7 @@ type Sub = { om_account_id: number; fan_id: string; subscribed_at: string; price
 type Welcome = { om_account_id: number; fan_id: string; subscribed_at: string; status: WelcomeStatus; first_fan_reply_at: string | null; last_chatter_id: number | null; checked_at: string };
 type Status = ReplyStatus;
 
-const FILTERS = ['open', 'unseen', 'seen', 'replied', 'all'] as const;
+const FILTERS = ['open', 'unseen', 'seen', 'no_message', 'replied', 'all'] as const;
 const GROUP_FILTERS = ['all', 'first', 'returning'] as const;
 const STATUS_COLOR: Record<Status, string> = { replied: 'var(--green)', seen: 'var(--amber)', unseen: 'var(--red)', no_message: 'var(--blue)', pending: 'var(--muted)' };
 const ORDER: Record<Status, number> = { unseen: 0, seen: 1, no_message: 2, pending: 3, replied: 4 };
@@ -40,17 +40,17 @@ export default async function NewSubs({ searchParams }: { searchParams: Promise<
   const now = requestTime();
   const range = resolveRange(params, now, APP_TZ);
   const filter = (FILTERS as readonly string[]).includes(params.status ?? '') ? params.status! : 'open';
-  const creatorFilter = params.creator ? Number(params.creator) : null;
+  const creatorFilter = accountParam(params.creator);
   const groupFilter = (GROUP_FILTERS as readonly string[]).includes(params.group ?? '') ? params.group as (typeof GROUP_FILTERS)[number] : 'all';
 
   const db = await createClient();
   const byCreator = <Q,>(q: Q): Q => creatorFilter === null ? q : (q as unknown as { eq: (c: string, v: number) => Q }).eq('om_account_id', creatorFilter);
   const [creators, subsRaw, welcome, members] = await Promise.all([
     loadCreators(db),
-    selectAll<Sub>((a, b) => byCreator(db.from('bt_subscriptions').select('om_account_id, fan_id, subscribed_at, price_gross, type, action')
-      .gte('subscribed_at', range.fromIso).lte('subscribed_at', range.toIso).neq('action', 'prolong')).order('subscribed_at', { ascending: false }).range(a, b)),
-    selectAll<Welcome>((a, b) => byCreator(db.from('bt_welcome_status').select('om_account_id, fan_id, subscribed_at, status, first_fan_reply_at, last_chatter_id, checked_at')
-      .gte('subscribed_at', new Date(Date.parse(range.fromIso) - 3600_000).toISOString()).lte('subscribed_at', range.toIso)).range(a, b)),
+    selectAll<Sub>(() => byCreator(db.from('bt_subscriptions').select('om_account_id, fan_id, subscribed_at, price_gross, type, action')
+      .gte('subscribed_at', range.fromIso).lte('subscribed_at', range.toIso).neq('action', 'prolong')).order('subscribed_at', { ascending: false }), ['id']),
+    selectAll<Welcome>(() => byCreator(db.from('bt_welcome_status').select('om_account_id, fan_id, subscribed_at, status, first_fan_reply_at, last_chatter_id, checked_at')
+      .gte('subscribed_at', new Date(Date.parse(range.fromIso) - 3600_000).toISOString()).lte('subscribed_at', range.toIso)), ['om_account_id', 'fan_id']),
     db.from('bt_om_members').select('id, name, custom_name'),
   ]);
 
@@ -86,7 +86,7 @@ export default async function NewSubs({ searchParams }: { searchParams: Promise<
 
   // Fan-Liste: jedes neue Abo im Zeitraum (Erst-Abos und Rückkehrer); Zähler passen zu den Kennzahlen oben.
   // Reihenfolge der Filter: 1. Creator (eigener Parameter fc, die obere Leiste bleibt unberührt), 2. Neu/Rückkehrer, 3. Status.
-  const listCreator = creatorFilter ?? (params.fc && Number.isFinite(Number(params.fc)) ? Number(params.fc) : null);
+  const listCreator = creatorFilter ?? accountParam(params.fc);
   const isOpen = (e: { status: Status }) => e.status !== 'replied';
   const creatorCounts = new Map<number, { total: number; open: number }>();
   for (const e of enriched) {
@@ -116,7 +116,7 @@ export default async function NewSubs({ searchParams }: { searchParams: Promise<
   const creatorById = new Map(creators.map(c => [c.om_account_id, c]));
   const memberName = new Map((members.data ?? []).map(m => [Number(m.id), m.custom_name || m.name]));
 
-  const baseParams = { ...rangeQuery(range), creator: params.creator, status: params.status, group: params.group, fc: params.fc };
+  const baseParams = { ...rangeQuery(range), creator: creatorFilter?.toString(), status: params.status, group: params.group, fc: params.fc };
   const omTemplate = process.env.OM_CHAT_URL_TEMPLATE;
   const listOpen = !!(params.status || params.fc || params.group);
 
@@ -132,7 +132,7 @@ export default async function NewSubs({ searchParams }: { searchParams: Promise<
       </div>
     </div>
     <div className="filters">
-      <FilterLinks base="/subs" param="creator" current={params.creator ?? ''} params={baseParams}
+      <FilterLinks base="/subs" param="creator" current={creatorFilter?.toString() ?? ''} params={baseParams}
         options={[{ value: '', label: t.common.allCreators }, ...creators.map(c => ({ value: String(c.om_account_id), label: creatorLabel(c) }))]} />
     </div>
 

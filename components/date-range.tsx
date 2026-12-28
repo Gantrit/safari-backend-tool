@@ -16,6 +16,8 @@ export function DateRangePicker({ base, params, range, fromDay, toDay, today, la
   const { open, setOpen, box, trigger } = usePopover<HTMLDivElement>();
   const [from, setFrom] = useState(fromDay);
   const [to, setTo] = useState(toDay);
+  // Beim Öffnen den gerade gezeigten Zeitraum eintragen, nicht den vom ersten Laden der Seite.
+  const toggle = () => { if (!open) { setFrom(fromDay); setTo(toDay); } setOpen(!open); };
   const clean = { ...params, range: undefined, from: undefined, to: undefined };
   const href = (key: RangeKey) => hrefWith(base, clean, { range: key });
 
@@ -23,7 +25,7 @@ export function DateRangePicker({ base, params, range, fromDay, toDay, today, la
   return <div className="range" ref={box}>
     <div className="segmented">
       {QUICK_RANGES.map(k => <NavLink key={k} href={href(k)} current={k === range}>{t.labels[k]}</NavLink>)}
-      <button type="button" ref={trigger} aria-haspopup="dialog" aria-pressed={inMore} aria-expanded={open} onClick={() => setOpen(o => !o)}>
+      <button type="button" ref={trigger} aria-haspopup="dialog" aria-pressed={inMore} aria-expanded={open} onClick={toggle}>
         {inMore ? t.labels[range] : t.more} ▾
       </button>
     </div>

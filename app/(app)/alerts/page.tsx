@@ -7,7 +7,7 @@ import { FanCell } from '@/components/fan-cell';
 import { Age } from '@/components/local-time';
 import { createClient } from '@/lib/supabase/server';
 import { APP_TZ, creatorLabel, dayKey, loadCreators, requestTime, selectAll } from '@/lib/data';
-import { resolveRange, rangeQuery } from '@/lib/range';
+import { inRange, resolveRange, rangeQuery } from '@/lib/range';
 import { getT } from '@/lib/i18n-server';
 import { insightsDict } from '@/lib/i18n-insights';
 import { fmtMoney } from '@/lib/i18n';
@@ -16,6 +16,7 @@ import { fanAlerts, sortTodos, TODO_TYPES, todoTypeOf, welcomeAlerts, type Alert
 import { loadFanNames, loadNotesFields, loadSpent, loadTargets } from '@/lib/settings-data';
 import { handledFilter } from '@/lib/telegram-bot';
 import { buildSpenderRows, needsNotes, spendByFan, type NotesCheck, type Tx } from '@/lib/spenders';
+import { accountParam } from '@/lib/url';
 
 // Zeit für das Nachladen der Fan-Namen im Hintergrund (nach der Antwort).
 export const maxDuration = 90;
@@ -37,7 +38,7 @@ export default async function Alerts({ searchParams }: { searchParams: Promise<R
   const T = A.todo;
   const now = requestTime();
   const range = resolveRange(params, now, APP_TZ, 'today');
-  const creatorFilter = params.creator ? Number(params.creator) : null;
+  const creatorFilter = accountParam(params.creator);
   const type: TodoType | 'all' = (TODO_TYPES as string[]).includes(params.type ?? '') ? params.type as TodoType : 'all';
   const db = await createClient();
   const byCreator = <Q,>(q: Q): Q => creatorFilter === null ? q : (q as unknown as { eq: (c: string, v: number) => Q }).eq('om_account_id', creatorFilter);
@@ -48,20 +49,20 @@ export default async function Alerts({ searchParams }: { searchParams: Promise<R
   const [targets, creators, chats, welcome, subs, bigSpenders, members, webhookSeen, notesFields, recentTx, telegramDone] = await Promise.all([
     targetsP,
     loadCreators(db),
-    selectAll<ChatStateRow>((a, b) => byCreator(db.from('bt_chat_state').select('om_account_id, fan_id, last_fan_msg_at, last_our_msg_at, last_ppv_sent_at, last_ppv_price')
-      .gte('last_fan_msg_at', since24h)).range(a, b)),
-    selectAll<WelcomeRow>((a, b) => byCreator(db.from('bt_welcome_status').select('om_account_id, fan_id, subscribed_at, status, welcome_sent_at, last_outgoing_at, followups, first_fan_reply_at, last_chatter_id')
-      .gte('subscribed_at', welcomeSince)).range(a, b)),
-    selectAll<Sub>((a, b) => byCreator(db.from('bt_subscriptions').select('om_account_id, fan_id, subscribed_at, action')
-      .gte('subscribed_at', welcomeSince).in('action', ['subscribe', 'return', 'webhook'])).range(a, b)),
+    selectAll<ChatStateRow>(() => byCreator(db.from('bt_chat_state').select('om_account_id, fan_id, last_fan_msg_at, last_our_msg_at, last_ppv_sent_at, last_ppv_price')
+      .gte('last_fan_msg_at', since24h)), ['om_account_id', 'fan_id']),
+    selectAll<WelcomeRow>(() => byCreator(db.from('bt_welcome_status').select('om_account_id, fan_id, subscribed_at, status, welcome_sent_at, last_outgoing_at, followups, first_fan_reply_at, last_chatter_id')
+      .gte('subscribed_at', welcomeSince)), ['om_account_id', 'fan_id']),
+    selectAll<Sub>(() => byCreator(db.from('bt_subscriptions').select('om_account_id, fan_id, subscribed_at, action')
+      .gte('subscribed_at', welcomeSince).in('action', ['subscribe', 'return', 'webhook'])), ['id']),
     // Big-Spender-Schwelle gilt für PPV + Trinkgeld (spent), wie in Fan Priority.
-    targetsP.then(tg => selectAll<FanSum & { spent: number }>((a, b) => byCreator(db.from('bt_fan_summary').select('om_account_id, fan_id, total, sales, tips, spent, last_sale_at, expires_at')
-      .gte('spent', tg.big_spender_min)).order('spent', { ascending: false }).order('fan_id').range(a, b))),
+    targetsP.then(tg => selectAll<FanSum & { spent: number }>(() => byCreator(db.from('bt_fan_summary').select('om_account_id, fan_id, total, sales, tips, spent, last_sale_at, expires_at')
+      .gte('spent', tg.big_spender_min)).order('spent', { ascending: false }), ['om_account_id', 'fan_id'])),
     db.from('bt_om_members').select('id, name, custom_name'),
     db.from('bt_sync_state').select('value').eq('key', 'webhook:last').maybeSingle(),
     loadNotesFields(db),
-    selectAll<Tx>((a, b) => byCreator(db.from('bt_transactions').select('om_account_id, fan_id, amount, type, occurred_at')
-      .gte('occurred_at', new Date(now - 7 * 86400_000).toISOString()).not('fan_id', 'is', null)).range(a, b)),
+    selectAll<Tx>(() => byCreator(db.from('bt_transactions').select('om_account_id, fan_id, amount, type, occurred_at')
+      .gte('occurred_at', new Date(now - 7 * 86400_000).toISOString()).not('fan_id', 'is', null)), ['id']),
     // In Telegram auf „Done“ getippt: diese Fan-Nachricht ist erledigt, bis der Fan wieder schreibt.
     db.from('bt_telegram_alerts').select('om_account_id, fan_id, since').eq('status', 'done').gte('since', since24h),
   ]);
@@ -76,7 +77,7 @@ export default async function Alerts({ searchParams }: { searchParams: Promise<R
   const firstTime = new Set(subs.filter(s => s.action === 'subscribe' || s.action === 'webhook').map(key));
   const handled = handledFilter(telegramDone.data ?? []);
   const waiting = fanAlerts(chats, targets, now).filter(a => !handled(a));
-  const wAlerts = welcomeAlerts(welcome.filter(w => now - Date.parse(w.subscribed_at) <= 48 * 3600_000 || (w.subscribed_at >= range.fromIso && w.subscribed_at <= range.toIso)), firstTime, targets, now);
+  const wAlerts = welcomeAlerts(welcome.filter(w => now - Date.parse(w.subscribed_at) <= 48 * 3600_000 || inRange(w.subscribed_at, range)), firstTime, targets, now);
   const whales: Alert[] = bigSpenders
     .filter(f => Number(f.spent) >= targets.big_spender_min && (!f.expires_at || Date.parse(f.expires_at) > now)
       && (!f.last_sale_at || now - Date.parse(f.last_sale_at) > targets.whale_no_ppv_days * 86400_000))
@@ -91,7 +92,8 @@ export default async function Alerts({ searchParams }: { searchParams: Promise<R
     const chunks: string[][] = [];
     for (let i = 0; i < ids.length; i += 150) chunks.push(ids.slice(i, i + 150));
     return chunks.map(async chunk => {
-      const { data } = await db.from('bt_fan_notes_check').select('om_account_id, fan_id, filled, missing, note_count, checked_at').eq('om_account_id', acc).in('fan_id', chunk);
+      const { data, error } = await db.from('bt_fan_notes_check').select('om_account_id, fan_id, filled, missing, note_count, checked_at').eq('om_account_id', acc).in('fan_id', chunk);
+      if (error) throw new Error(error.message);
       for (const c of (data ?? []) as NotesCheck[]) notesChecks.set(key(c), c);
     });
   }));
@@ -130,13 +132,13 @@ export default async function Alerts({ searchParams }: { searchParams: Promise<R
   refreshShownNames(shown, names);
 
   // Erinnerung fürs Team: neue Subs im Zeitraum und wie viele auf die Welcome-Message antworteten.
-  const firstInRange = welcome.filter(w => w.subscribed_at >= range.fromIso && w.subscribed_at <= range.toIso && firstTime.has(key(w)));
+  const firstInRange = welcome.filter(w => inRange(w.subscribed_at, range) && firstTime.has(key(w)));
   const replied = firstInRange.filter(w => w.status === 'replied');
-  const subsInRange = subs.filter(s => s.subscribed_at >= range.fromIso && s.subscribed_at <= range.toIso && (s.action === 'subscribe' || s.action === 'webhook')).length;
+  const subsInRange = subs.filter(s => inRange(s.subscribed_at, range) && (s.action === 'subscribe' || s.action === 'webhook')).length;
 
   const welcomeBy = new Map(welcome.map(w => [key(w), w]));
   const money = (v: number) => fmtMoney(t.lang, v);
-  const baseParams = { ...rangeQuery(range), creator: params.creator, type: type === 'all' ? undefined : type };
+  const baseParams = { ...rangeQuery(range), creator: creatorFilter?.toString(), type: type === 'all' ? undefined : type };
   const qs = (extra: Record<string, string | undefined>) => {
     const p = new URLSearchParams();
     for (const [k, v] of Object.entries({ ...baseParams, ...extra })) if (v) p.set(k, v);
@@ -175,7 +177,7 @@ export default async function Alerts({ searchParams }: { searchParams: Promise<R
       </div>
     </div>
     <div className="filters">
-      <FilterLinks base="/alerts" param="creator" current={params.creator ?? ''} params={baseParams}
+      <FilterLinks base="/alerts" param="creator" current={creatorFilter?.toString() ?? ''} params={baseParams}
         options={[{ value: '', label: t.common.allCreators }, ...creators.map(c => ({ value: String(c.om_account_id), label: creatorLabel(c) }))]} />
     </div>
 

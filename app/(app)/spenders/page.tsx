@@ -17,6 +17,7 @@ import { loadFanNames, loadNotesFields, loadTargets } from '@/lib/settings-data'
 import { buildSpenderRows, needsNotes, notesSummary, spendByFan, topPerCreator, type NotesCheck, type NotesStatus, type SpenderRow, type Tx } from '@/lib/spenders';
 import { needsNotesCheck, refreshSpenders } from '@/lib/notes-store';
 import { salesSyncedAt } from '@/lib/sync';
+import { accountParam } from '@/lib/url';
 
 export const dynamic = 'force-dynamic';
 // Hintergrund: Käufe der letzten Stunden und Notizen der gezeigten Spender aus OnlyMonsters holen.
@@ -31,7 +32,7 @@ export default async function Spenders({ searchParams }: { searchParams: Promise
   const S = spendersDict(t.lang);
   const now = requestTime();
   const range = resolveRange(params, now, APP_TZ, 'today');
-  const fc = params.fc && Number.isFinite(Number(params.fc)) ? Number(params.fc) : null;
+  const fc = accountParam(params.fc);
   const filter: Filter = params.notes === 'missing' || params.notes === 'ok' ? params.notes : 'all';
   const db = await createClient();
 
@@ -39,12 +40,12 @@ export default async function Spenders({ searchParams }: { searchParams: Promise
     loadTargets(db),
     loadNotesFields(db),
     loadCreators(db),
-    selectAll<Tx>((a, b) => {
+    selectAll<Tx>(() => {
       let q = db.from('bt_transactions').select('om_account_id, fan_id, amount, type, occurred_at')
         .gte('occurred_at', range.fromIso).lte('occurred_at', range.toIso).not('fan_id', 'is', null);
       if (fc !== null) q = q.eq('om_account_id', fc);
-      return q.order('occurred_at', { ascending: false }).range(a, b);
-    }),
+      return q.order('occurred_at', { ascending: false });
+    }, ['id']),
     db.from('bt_om_members').select('id, name, custom_name'),
   ]);
   const visible = new Set(creators.map(c => c.om_account_id));
@@ -94,7 +95,7 @@ export default async function Spenders({ searchParams }: { searchParams: Promise
 
   const money = (v: number) => fmtMoney(t.lang, v);
   const num = (v: number) => fmtNum(t.lang, v);
-  const baseParams = { ...rangeQuery(range), fc: params.fc, notes: filter === 'all' ? undefined : filter };
+  const baseParams = { ...rangeQuery(range), fc: fc?.toString(), notes: filter === 'all' ? undefined : filter };
   const total = rows.reduce((a, r) => a + r.spent, 0);
   const tierText = (r: SpenderRow) => r.tier === 'big' ? S.tier.big(money(targets.notes_big_spend)) : r.tier === 'base' ? S.tier.base(money(targets.notes_min_spend)) : '';
   const statusPill = (r: SpenderRow) => <span className={`pill ${PILL[r.status]}`} data-notes={r.status}>{S.status[r.status]}</span>;
@@ -111,7 +112,7 @@ export default async function Spenders({ searchParams }: { searchParams: Promise
       </div>
     </div>
     <div className="filters">
-      <FilterLinks base="/spenders" param="fc" current={params.fc ?? ''} params={baseParams}
+      <FilterLinks base="/spenders" param="fc" current={fc?.toString() ?? ''} params={baseParams}
         options={[{ value: '', label: t.common.allCreators }, ...creators.map(c => ({ value: String(c.om_account_id), label: creatorLabel(c) }))]} />
       <FilterLinks base="/spenders" param="notes" current={filter === 'all' ? '' : filter} params={baseParams}
         options={[{ value: '', label: S.filter.all }, { value: 'missing', label: S.filter.missing, badge: rows.filter(needsNotes).length ? String(rows.filter(needsNotes).length) : undefined }, { value: 'ok', label: S.filter.ok }]} />

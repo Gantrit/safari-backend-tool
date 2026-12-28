@@ -3,6 +3,10 @@
 // oder Eyecatcher (nur Bild, nur Audio, „HEYYY“, GIF, Emoji); Instruction konkret (Outfit, Ort, Ablauf, Tageszeit), bei Videos Länge.
 // Plan der kommenden Woche geht sonntags raus (Nina donnerstags), Admin gibt frei.
 
+import { addDays } from './range.ts';
+import { isDay } from './time.ts';
+
+export { addDays, isDay };
 export const MM_PER_DAY = 3;
 export const KINDS = ['audio', 'picture', 'video', 'eyecatcher'] as const;
 export type Kind = (typeof KINDS)[number];
@@ -17,12 +21,7 @@ export const isKind = (v: unknown): v is Kind => (KINDS as readonly unknown[]).i
 export const isTime = (v: unknown): v is TimeOfDay => (TIMES as readonly unknown[]).includes(v);
 export const isSlotStatus = (v: unknown): v is SlotStatus => (SLOT_STATUSES as readonly unknown[]).includes(v);
 
-const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
-export const isDay = (v: unknown): v is string => typeof v === 'string' && DAY_RE.test(v) && !Number.isNaN(Date.parse(`${v}T12:00:00Z`));
 
-export function addDays(day: string, n: number) {
-  return new Date(Date.parse(`${day}T12:00:00Z`) + n * 86400_000).toISOString().slice(0, 10);
-}
 /** Montag der Woche eines Tages. */
 export function mondayOf(day: string) {
   const wd = (new Date(`${day}T12:00:00Z`).getUTCDay() + 6) % 7;

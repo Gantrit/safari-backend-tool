@@ -1,5 +1,5 @@
 // Shift Report (kompaktes Format seit 15.12.2026): reine Logik ohne Datenbank (Tests in tests/shift-reports.test.ts).
-import { isDay } from './mass-plan.ts';
+import { hourIn, isDay } from './time.ts';
 
 export const SHIFTS = [1, 2, 3] as const;
 // Drei Schichten à 8 Stunden, fest nach philippinischer Zeit (6–14, 14–22, 22–6 Uhr, UTC+8 ohne Sommerzeit). In Berlin sind das
@@ -19,7 +19,7 @@ export const suggestShift = (now: number) => shiftAt(now - HOUR);
 /** Uhrzeiten einer Schicht in Berliner Zeit, z. B. „23–07“. */
 export function shiftHours(shift: number, day: string, tz = 'Europe/Berlin') {
   const start = Date.parse(`${day}T00:00:00Z`) - DAY_OFFSET + (shift - 1) * 8 * HOUR;
-  const hour = (at: number) => new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', hourCycle: 'h23' }).format(at);
+  const hour = (at: number) => String(hourIn(at, tz)).padStart(2, '0');
   const end = hour(start + 8 * HOUR);
   return `${hour(start)}–${end === '00' ? '24' : end}`;
 }
