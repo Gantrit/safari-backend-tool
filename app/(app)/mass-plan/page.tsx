@@ -47,8 +47,8 @@ export default async function MassPlan({ searchParams }: { searchParams: Promise
   const [slotRes, weekRes, sent] = await Promise.all([
     (() => { let q = db.from('bt_mm_plan').select(SLOT_COLS).gte('day', monday).lte('day', sunday); if (creator) q = q.eq('creator_slug', creator.slug); return q.order('day').order('slot').limit(2000); })(),
     (() => { let q = db.from('bt_mm_week').select('creator_slug, week_start, status, comment, submitted_by, submitted_at, reviewed_by, reviewed_at').eq('week_start', monday); if (creator) q = q.eq('creator_slug', creator.slug); return q; })(),
-    ids.length ? selectAll<SentMass>((a, b) => db.from('bt_mass_messages').select(MASS_COLS).in('om_account_id', ids)
-      .gte('created_at', fromIso).lte('created_at', toIso).order('created_at').range(a, b)) : Promise.resolve([] as SentMass[]),
+    ids.length ? selectAll<SentMass>(() => db.from('bt_mass_messages').select(MASS_COLS).in('om_account_id', ids)
+      .gte('created_at', fromIso).lte('created_at', toIso).order('created_at'), ['om_account_id', 'kind', 'id']) : Promise.resolve([] as SentMass[]),
   ]);
   const slots = ((slotRes.data ?? []) as (Slot & { id: string })[]).map(s => ({ ...s, day: String(s.day).slice(0, 10), price: s.price == null ? null : Number(s.price), om_account_id: s.om_account_id == null ? null : Number(s.om_account_id) }));
   const weeks = new Map(((weekRes.data ?? []) as WeekRow[]).map(w => [w.creator_slug, w]));

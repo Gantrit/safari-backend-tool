@@ -4,7 +4,9 @@ import { getChatMessages, getChatMessagesPage, getFanNotes, listAccounts, listAc
 import { dayRangeUtc } from '@/lib/time';
 import { computeChatState, computeWelcomeStatus } from '@/lib/welcome';
 import { welcomeQueue, type WelcomeCheck, type WelcomeSub } from '@/lib/welcome-queue';
-import { selectAll } from '@/lib/data';
+import { dayKey, selectAll } from '@/lib/data';
+import { loadSetting } from '@/lib/settings-data';
+import { uniqueBy } from '@/lib/unique';
 import { checkNotes, parseNotesTemplate } from '@/lib/targets';
 import { checkSpenderNotes, collectOmNotes, saveOmNotes } from '@/lib/notes-store';
 import { catchUpDays, planCreators, rangeStart, type StoredCreator } from '@/lib/creator-sync';
@@ -78,7 +80,8 @@ export async function syncMembers(db: Db) {
 
 async function syncAccountRange(db: Db, account: OmAccount, start: string, end: string) {
   const [subs, txs] = await Promise.all([listSubscriptions(account, start, end), listTransactions(account, start, end)]);
-  const subRows = subs
+  // Doppelte Einträge (überlappende Seiten) vorher entfernen: Postgres bricht sonst das ganze Speichern ab.
+  const subRows = uniqueBy(subs
     .filter(s => s.fan?.id != null && s.subscribed_at)
     .map(s => ({
       om_account_id: account.id,
@@ -90,8 +93,8 @@ async function syncAccountRange(db: Db, account: OmAccount, start: string, end: 
       action: s.action ?? null,
       type: s.type ?? null,
       synced_at: new Date().toISOString(),
-    }));
-  const txRows = txs
+    })), r => `${r.fan_id}:${Date.parse(r.subscribed_at)}`);
+  const txRows = uniqueBy(txs
     .filter(t => t.id && t.timestamp && num(t.amount) !== null)
     .map(t => ({
       id: String(t.id),
@@ -102,7 +105,7 @@ async function syncAccountRange(db: Db, account: OmAccount, start: string, end: 
       status: t.status ?? null,
       occurred_at: t.timestamp!,
       synced_at: new Date().toISOString(),
-    }));
+    })), r => r.id);
   for (let i = 0; i < subRows.length; i += 500) {
     await check(db.from('bt_subscriptions').upsert(subRows.slice(i, i + 500), { onConflict: 'om_account_id,fan_id,subscribed_at' }), 'Subs speichern');
   }
@@ -177,12 +180,14 @@ export async function backfillFanChats(db: Db, accounts: OmAccount[], deadline: 
       let ids: string[];
       if (only) ids = only.filter(o => o.om_account_id === account.id).map(o => o.fan_id);
       else {
+        const now = new Date().toISOString();
         const [buyers, subs] = await Promise.all([
-          db.from('bt_fan_summary').select('fan_id').eq('om_account_id', account.id).gt('spent', 0).order('spent', { ascending: false }).limit(3000),
-          db.from('bt_fan_summary').select('fan_id').eq('om_account_id', account.id).gt('expires_at', new Date().toISOString())
-            .order('last_join_at', { ascending: false, nullsFirst: false }).limit(3000),
+          selectAll<{ fan_id: string }>(() => db.from('bt_fan_summary').select('fan_id').eq('om_account_id', account.id).gt('spent', 0)
+            .order('spent', { ascending: false }), ['om_account_id', 'fan_id']),
+          selectAll<{ fan_id: string }>(() => db.from('bt_fan_summary').select('fan_id').eq('om_account_id', account.id).gt('expires_at', now)
+            .order('last_join_at', { ascending: false, nullsFirst: false }), ['om_account_id', 'fan_id']),
         ]);
-        ids = [...new Set([...(buyers.data ?? []), ...(subs.data ?? [])].map(r => String(r.fan_id)))];
+        ids = [...new Set([...buyers, ...subs].map(r => String(r.fan_id)))];
       }
       if (!ids.length) return;
       const scanned = new Set<string>();
@@ -226,10 +231,10 @@ export async function refreshWelcomeStatus(db: Db, budgetMs = 200_000, minAgeMs 
   const since = new Date(Date.now() - Math.max(recheckHours, WELCOME_CATCH_UP_HOURS) * 3600_000).toISOString();
   // Seitenweise lesen: Supabase liefert höchstens 1.000 Zeilen pro Abfrage, eine Woche hat mehr neue Subs.
   const [subs, checks, active] = await Promise.all([
-    selectAll<WelcomeSub>((a, b) => db.from('bt_subscriptions').select('om_account_id, fan_id, subscribed_at').gte('subscribed_at', since)
-      .in('action', NEW_SUB_ACTIONS).order('id').range(a, b)),
-    selectAll<WelcomeCheck>((a, b) => db.from('bt_welcome_status').select('om_account_id, fan_id, subscribed_at, status, checked_at').gte('subscribed_at', since)
-      .order('om_account_id').order('fan_id').range(a, b)),
+    selectAll<WelcomeSub>(() => db.from('bt_subscriptions').select('om_account_id, fan_id, subscribed_at').gte('subscribed_at', since)
+      .in('action', NEW_SUB_ACTIONS), ['id']),
+    selectAll<WelcomeCheck>(() => db.from('bt_welcome_status').select('om_account_id, fan_id, subscribed_at, status, checked_at').gte('subscribed_at', since)
+      , ['om_account_id', 'fan_id']),
     check(db.from('bt_creators').select('om_account_id').eq('active', true).eq('archived', false), 'Creator lesen'),
   ]);
   const activeIds = new Set((active.data ?? []).map(r => Number(r.om_account_id)));
@@ -292,7 +297,7 @@ export async function syncChatterDays(db: Db, days: number) {
   const tz = process.env.APP_TIMEZONE || 'Europe/Berlin';
   const keys: string[] = [];
   for (let i = days - 1; i >= 0; i--) {
-    keys.push(new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(Date.now() - i * 86400_000)));
+    keys.push(dayKey(Date.now() - i * 86400_000, tz));
   }
   let rows = 0;
   for (const day of [...new Set(keys)]) {
@@ -410,10 +415,16 @@ export async function backfillHistory(db: Db, accounts: OmAccount[], deadline: n
 
 // Fans mit Chat-Aktivität (2 Tage) je Creator, für die Fan-Prioritätenliste.
 export async function syncActiveFans(db: Db, accounts: OmAccount[]) {
+  const errors: string[] = [];
   await Promise.all(accounts.map(async account => {
-    const ids = await listActiveFans(account.id);
-    await check(db.from('bt_sync_state').upsert({ key: `active_fans:${account.id}`, value: { at: new Date().toISOString(), fan_ids: ids.slice(0, 5000) }, updated_at: new Date().toISOString() }, { onConflict: 'key' }), 'Aktive Fans speichern');
+    try {
+      const ids = await listActiveFans(account.id);
+      await check(db.from('bt_sync_state').upsert({ key: `active_fans:${account.id}`, value: { at: new Date().toISOString(), fan_ids: ids.slice(0, 5000) }, updated_at: new Date().toISOString() }, { onConflict: 'key' }), 'Aktive Fans speichern');
+    } catch (e) {
+      errors.push(`Aktive Fans ${account.username ?? account.id}: ${(e as Error).message}`);
+    }
   }));
+  return errors;
 }
 
 /**
@@ -465,19 +476,18 @@ export async function refreshActiveChats(db: Db, accounts: OmAccount[], budgetMs
   return { checked, restoredUnread, open, errors };
 }
 
-export async function loadSetting<T = unknown>(db: Db, key: string): Promise<T | null> {
-  const { data } = await db.from('bt_settings').select('value').eq('key', key).maybeSingle();
-  return (data?.value as T | undefined) ?? null;
-}
-
 // Notes-Prüfung: neue Subs der letzten 7 Tage, die geantwortet haben (mit ihnen wird gechattet), höchstens alle 6 Stunden.
 export async function checkNewSubNotes(db: Db, deadline: number) {
   const fields = parseNotesTemplate(await loadSetting(db, 'notes_template'));
   const since = new Date(Date.now() - 7 * 86400_000).toISOString();
-  const { data: replied } = await check(db.from('bt_welcome_status').select('om_account_id, fan_id').eq('status', 'replied').gte('subscribed_at', since), 'Welcome lesen');
-  const { data: checks } = await check(db.from('bt_fan_notes_check').select('om_account_id, fan_id, checked_at, filled, missing').gte('checked_at', new Date(Date.now() - 6 * 3600_000).toISOString()), 'Notes-Prüfung lesen');
-  const fresh = new Set((checks ?? []).map(c => `${c.om_account_id}:${c.fan_id}`));
-  const todo = (replied ?? []).filter(r => !fresh.has(`${r.om_account_id}:${r.fan_id}`));
+  const freshSince = new Date(Date.now() - 6 * 3600_000).toISOString();
+  type Key = { om_account_id: number; fan_id: string };
+  const [replied, checks] = await Promise.all([
+    selectAll<Key>(() => db.from('bt_welcome_status').select('om_account_id, fan_id').eq('status', 'replied').gte('subscribed_at', since), ['om_account_id', 'fan_id']),
+    selectAll<Key>(() => db.from('bt_fan_notes_check').select('om_account_id, fan_id').gte('checked_at', freshSince), ['om_account_id', 'fan_id']),
+  ]);
+  const fresh = new Set(checks.map(c => `${c.om_account_id}:${c.fan_id}`));
+  const todo = replied.filter(r => !fresh.has(`${r.om_account_id}:${r.fan_id}`));
   let checked = 0;
   const errors: string[] = [];
   const byAccount = new Map<number, typeof todo>();
@@ -552,14 +562,24 @@ export async function runSync(kind: 'cron' | 'manual', days: number, defer?: Def
     throw e;
   }
 
+  // Läuft schon ein anderer Abgleich, reicht hier der schnelle Teil: Zwei langsame Teile gleichzeitig überschreiten das OnlyMonsters-Limit.
+  if (kind === 'manual' && run) {
+    const { data: other } = await db.from('bt_sync_runs').select('id').eq('status', 'running').lt('id', run.id)
+      .gte('started_at', new Date(Date.now() - 5 * 60_000).toISOString()).limit(1);
+    if (other?.length) {
+      detail.slowPartSkipped = true;
+      return { status: await finish(), background: true, ...detail, errors };
+    }
+  }
+
   const slow = async () => {
     // Vercel beendet die Funktion nach 300 s: alles hier muss vorher fertig sein.
     const deadline = Date.now() + 270_000;
     try {
-      const [campaigns, mass] = await Promise.all([snapshotAutoMessages(db, accounts), syncMassMessages(db, accounts), syncActiveFans(db, accounts).catch(e => { errors.push(`Aktive Fans: ${(e as Error).message}`); })]);
+      const [campaigns, mass, active] = await Promise.all([snapshotAutoMessages(db, accounts), syncMassMessages(db, accounts), syncActiveFans(db, accounts)]);
       detail.welcomeCampaigns = campaigns.saved;
       detail.massMessages = mass.saved;
-      errors.push(...campaigns.errors, ...mass.errors);
+      errors.push(...campaigns.errors, ...mass.errors, ...active);
       const welcome = await refreshWelcomeStatus(db, Math.min(140_000, deadline - Date.now() - 120_000));
       detail.welcome = { checked: welcome.checked, unchecked: welcome.unchecked, postponed: welcome.postponed, restoredUnread: welcome.restoredUnread, skippedReplied: welcome.skippedReplied };
       errors.push(...welcome.errors.slice(0, 20));

@@ -1,15 +1,11 @@
 import { createHmac } from 'node:crypto';
-import { test, expect, hasLogin, visit, settled } from './fixtures';
-import type { Browser, Page } from '@playwright/test';
+import { test, expect, hasLogin, mock, main, nav, signIn, visit, settled, MOCK_URL } from './fixtures';
+import type { Page } from '@playwright/test';
 
 // Settings: Einladen, Rollen, Seitenrechte, Zugang entziehen.
 // Gegen die Live-Seite nur lesend (keine echten Einladungen); alles Ändernde läuft mit E2E_MOCK=1 gegen den Mock.
 test.skip(!hasLogin, 'E2E_EMAIL / E2E_PASSWORD not set');
 
-const mock = process.env.E2E_MOCK === '1';
-const MOCK_URL = 'http://127.0.0.1:54329';
-const main = (page: Page) => page.locator('main.content');
-const nav = (page: Page) => page.getByRole('navigation', { name: 'Main navigation' });
 const row = (page: Page, email: string) => main(page).locator(`tr[data-email="${email}"]`);
 
 async function isAdmin(page: Page) {
@@ -17,21 +13,8 @@ async function isAdmin(page: Page) {
   return (await nav(page).getByRole('link', { name: 'Settings' }).count()) > 0;
 }
 
-async function signIn(browser: Browser, email: string, password = 'mock-password') {
-  const context = await browser.newContext({ storageState: { cookies: [], origins: [] }, locale: 'en-GB', timezoneId: 'Europe/Berlin' });
-  const page = await context.newPage();
-  await page.goto('/login');
-  await page.getByRole('button', { name: 'Password', exact: true }).click();
-  await page.getByLabel('Email or username').fill(email);
-  await page.getByLabel('Password', { exact: true }).fill(password);
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await page.waitForURL(url => !url.pathname.startsWith('/login'));
-  return { page, close: () => context.close() };
-}
-
-test.describe.configure({ mode: 'serial' });
-
-test.beforeAll(async ({ request }) => {
+// Jeder Test beginnt mit frischen Testdaten, keiner braucht das Ergebnis eines anderen. Nacheinander, weil alle dieselbe Datenbank zurücksetzen.
+test.beforeEach(async ({ request }) => {
   if (mock) await request.post(`${MOCK_URL}/__mock/reset`);
 });
 
@@ -163,20 +146,30 @@ test('rights: chatter sees only allowed pages, Traffic can be unlocked, access r
   await chatter.close();
 });
 
+test('fan notes API needs the right to a page with fans', async ({ browser, request }) => {
+  test.skip(!mock, 'changes team rights: mock only (E2E_MOCK=1)');
+  const chatter = await signIn(browser, 'chatter@test.local');
+  const call = () => chatter.page.request.get('/api/fans/notes?account=101&fan=6001');
+  expect((await call()).status()).toBe(200);
+  await request.patch(`${MOCK_URL}/rest/v1/bt_team_members?email=eq.chatter@test.local`, { data: { pages: ['checklists'] } });
+  expect((await call()).status()).toBe(403);
+  await chatter.close();
+});
+
 test('rename, resend invite and remove a member', async ({ page }) => {
   test.skip(!mock, 'changes the team: mock only (E2E_MOCK=1)');
   await visit(page, '/settings');
-  const r = row(page, 'new.chatter@test.local');
-  await r.getByLabel('Name new.chatter@test.local', { exact: true }).fill('JC');
+  const r = row(page, 'chatter@test.local');
+  await r.getByLabel('Name chatter@test.local', { exact: true }).fill('JC');
   await r.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(r.getByRole('status')).toHaveText('Saved');
   await r.getByRole('button', { name: 'Send login link' }).click();
-  await expect(r.getByRole('status')).toHaveText('Login link sent to new.chatter@test.local.');
+  await expect(r.getByRole('status')).toHaveText('Login link sent to chatter@test.local.');
   await r.getByRole('button', { name: 'Remove' }).click();
   await r.getByRole('button', { name: 'Cancel' }).click();
   await r.getByRole('button', { name: 'Remove' }).click();
   await r.getByRole('button', { name: 'Yes, remove' }).click();
-  await expect(row(page, 'new.chatter@test.local')).toHaveCount(0);
+  await expect(row(page, 'chatter@test.local')).toHaveCount(0);
 });
 
 test('targets: save, validate, reset; notes template', async ({ page }) => {
@@ -268,13 +261,13 @@ test('create account with username and start password, sign in by username, chan
 test('admin sets a password; forgot password emails only team members; reset link leads to set password', async ({ page, browser, request }) => {
   test.skip(!mock, 'changes passwords: mock only (E2E_MOCK=1)');
   await visit(page, '/settings');
-  const r = row(page, 'sky@test.local');
+  const r = row(page, 'chatter@test.local');
   await r.getByRole('button', { name: 'Set password' }).click();
-  await r.getByLabel('New password sky@test.local').fill('admin-set-9');
+  await r.getByLabel('New password chatter@test.local').fill('admin-set-9');
   await r.getByRole('button', { name: 'Save password' }).click();
-  await expect(r.getByRole('status')).toContainText('New password saved for sky@test.local');
-  const sky = await signIn(browser, 'sky', 'admin-set-9');
-  await sky.close();
+  await expect(r.getByRole('status')).toContainText('New password saved for chatter@test.local');
+  const chatter = await signIn(browser, 'chatter', 'admin-set-9');
+  await chatter.close();
 
   // Passwort vergessen: Team-Mitglied per Benutzername → Reset-Mail; Fremde/Unbekannte → gleiche Antwort, keine Mail.
   const ctx = await browser.newContext({ storageState: { cookies: [], origins: [] }, locale: 'en-GB', timezoneId: 'Europe/Berlin' });
@@ -287,19 +280,19 @@ test('admin sets a password; forgot password emails only team members; reset lin
   await lp.getByRole('button', { name: 'Send reset link' }).click();
   await expect(lp.getByRole('status')).toContainText('If this login belongs to the team');
   expect((await (await request.get(`${MOCK_URL}/__mock/outbox`)).json()).length).toBe(before);
-  await lp.getByLabel('Email or username').fill('Sky');
+  await lp.getByLabel('Email or username').fill('Chatter');
   await lp.getByRole('button', { name: 'Send reset link' }).click();
   await expect(lp.getByRole('status')).toContainText('If this login belongs to the team');
   const out = await (await request.get(`${MOCK_URL}/__mock/outbox`)).json();
-  expect(out.at(-1)).toMatchObject({ type: 'recovery', email: 'sky@test.local' });
+  expect(out.at(-1)).toMatchObject({ type: 'recovery', email: 'chatter@test.local' });
   expect(out.at(-1).redirect_to).toMatch(/\/auth\/callback$/);
 
   // Link aus der Mail: Supabase leitet mit #access_token…&type=recovery auf /auth/callback → /auth/session → Passwort setzen.
   const users = await (await request.get(`${MOCK_URL}/auth/v1/admin/users?page=1&per_page=200`)).json();
-  const id = users.users.find((u: { email: string }) => u.email === 'sky@test.local').id;
+  const id = users.users.find((u: { email: string }) => u.email === 'chatter@test.local').id;
   const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url');
   const now = Math.floor(Date.now() / 1000);
-  const token = `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ sub: id, email: 'sky@test.local', role: 'authenticated', aud: 'authenticated', iat: now, exp: now + 3600 })}.mock`;
+  const token = `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ sub: id, email: 'chatter@test.local', role: 'authenticated', aud: 'authenticated', iat: now, exp: now + 3600 })}.mock`;
   await lp.goto(`/auth/callback#access_token=${token}&refresh_token=r-${id}&expires_in=3600&token_type=bearer&type=recovery`);
   await expect(lp).toHaveURL(/\/account\?set=password$/);
   await expect(main(lp).getByRole('alert')).toContainText('Set your password now');
@@ -409,7 +402,11 @@ test('Telegram bot: activate, connect a group, alert, done, note, disconnect', a
   await chat.getByRole('button', { name: 'Disconnect' }).click();
   await expect(card).toContainText('No group connected yet.');
   const sent = (await calls('sendMessage')).length;
+  const reads = async () => Number(await (await request.get(`${MOCK_URL}/__mock/reads?table=bt_telegram_chats`)).json());
+  const readsBefore = await reads();
   await om('fans.tip.received', { ...tip, tip_id: 't2' });
-  await page.waitForTimeout(1500);
+  // Die Meldung läuft erst nach der Antwort: abwarten, bis sie nach verbundenen Gruppen gesucht hat, dann kurz auf eine (falsche) Nachricht.
+  await expect.poll(reads).toBeGreaterThan(readsBefore);
+  await page.waitForTimeout(200);
   expect((await calls('sendMessage')).length).toBe(sent);
 });

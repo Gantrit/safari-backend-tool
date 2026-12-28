@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { requirePage } from '@/components/app-shell';
 import { FilterLinks } from '@/components/filters';
-import { hrefWith } from '@/lib/url';
+import { accountParam, hrefWith } from '@/lib/url';
 import { DateRangePicker } from '@/components/date-range';
 import { RefreshButton } from '@/components/refresh-button';
 import { LocalTime } from '@/components/local-time';
@@ -33,7 +33,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const [member, t, params] = await Promise.all([requirePage('overview'), getT(), searchParams]);
   const now = requestTime();
   const range = resolveRange(params, now, APP_TZ);
-  const creatorFilter = params.creator ? Number(params.creator) : null;
+  const creatorFilter = accountParam(params.creator);
   const money = (v: number) => fmtMoney(t.lang, v);
   const L = t.dash;
 
@@ -41,12 +41,12 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const byCreator = <Q,>(q: Q): Q => creatorFilter === null ? q : (q as unknown as { eq: (c: string, v: number) => Q }).eq('om_account_id', creatorFilter);
   const [creators, subsRaw, txs, welcomeRaw, lastRun] = await Promise.all([
     loadCreators(db),
-    selectAll<Sub>((a, b) => byCreator(db.from('bt_subscriptions').select('om_account_id, fan_id, subscribed_at, action, type, price_gross')
-      .gte('subscribed_at', range.fromIso).lte('subscribed_at', range.toIso).neq('action', 'prolong').neq('action', 'webhook')).order('subscribed_at').range(a, b)),
-    selectAll<Tx>((a, b) => byCreator(db.from('bt_transactions').select('om_account_id, amount, type, occurred_at')
-      .gte('occurred_at', range.fromIso).lte('occurred_at', range.toIso)).order('occurred_at').range(a, b)),
-    selectAll<Welcome>((a, b) => byCreator(db.from('bt_welcome_status').select('om_account_id, fan_id, status, subscribed_at')
-      .gte('subscribed_at', range.fromIso).lte('subscribed_at', range.toIso)).order('subscribed_at').range(a, b)),
+    selectAll<Sub>(() => byCreator(db.from('bt_subscriptions').select('om_account_id, fan_id, subscribed_at, action, type, price_gross')
+      .gte('subscribed_at', range.fromIso).lte('subscribed_at', range.toIso).neq('action', 'prolong').neq('action', 'webhook')).order('subscribed_at'), ['id']),
+    selectAll<Tx>(() => byCreator(db.from('bt_transactions').select('om_account_id, amount, type, occurred_at')
+      .gte('occurred_at', range.fromIso).lte('occurred_at', range.toIso)).order('occurred_at'), ['id']),
+    selectAll<Welcome>(() => byCreator(db.from('bt_welcome_status').select('om_account_id, fan_id, status, subscribed_at')
+      .gte('subscribed_at', range.fromIso).lte('subscribed_at', range.toIso)).order('subscribed_at'), ['om_account_id', 'fan_id']),
     db.from('bt_sync_runs').select('finished_at, status').not('finished_at', 'is', null).order('finished_at', { ascending: false }).limit(1).maybeSingle(),
   ]);
 
@@ -91,7 +91,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
 
   const hasData = creators.length > 0;
   const firstName = (member.name || '').split(' ')[0];
-  const baseParams = { ...rangeQuery(range), creator: params.creator };
+  const baseParams = { ...rangeQuery(range), creator: creatorFilter?.toString() };
 
   return <>
     <div className="page-head">
@@ -105,7 +105,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       </div>
     </div>
     <div className="filters">
-      <FilterLinks base="/" param="creator" current={params.creator ?? ''} params={baseParams}
+      <FilterLinks base="/" param="creator" current={creatorFilter?.toString() ?? ''} params={baseParams}
         options={[{ value: '', label: t.common.allCreators }, ...creators.map(c => ({ value: String(c.om_account_id), label: creatorLabel(c) }))]} />
     </div>
 

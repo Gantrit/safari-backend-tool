@@ -35,13 +35,13 @@ export default async function Chatter({ searchParams }: { searchParams: Promise<
 
   const db = await createClient();
   const [rows, members, targets, replied, notes] = await Promise.all([
-    selectAll<Row>((a, b) => db.from('bt_chatter_daily').select('day, user_id, metrics').gte('day', range.fromDay).lte('day', range.toDay).order('day').range(a, b)),
+    selectAll<Row>(() => db.from('bt_chatter_daily').select('day, user_id, metrics').gte('day', range.fromDay).lte('day', range.toDay), ['day', 'user_id']),
     db.from('bt_om_members').select('id, name, custom_name'),
     loadTargets(db),
     // Notizen: neue Subs des Zeitraums, die geantwortet haben (mit ihnen wird gechattet).
-    selectAll<{ om_account_id: number; fan_id: string }>((a, b) => db.from('bt_welcome_status').select('om_account_id, fan_id')
-      .eq('status', 'replied').gte('subscribed_at', range.fromIso).lte('subscribed_at', range.toIso).range(a, b)),
-    selectAll<{ om_account_id: number; fan_id: string; missing: string[] }>((a, b) => db.from('bt_fan_notes_check').select('om_account_id, fan_id, missing').range(a, b)),
+    selectAll<{ om_account_id: number; fan_id: string }>(() => db.from('bt_welcome_status').select('om_account_id, fan_id')
+      .eq('status', 'replied').gte('subscribed_at', range.fromIso).lte('subscribed_at', range.toIso), ['om_account_id', 'fan_id']),
+    selectAll<{ om_account_id: number; fan_id: string; missing: string[] }>(() => db.from('bt_fan_notes_check').select('om_account_id, fan_id, missing'), ['om_account_id', 'fan_id']),
   ]);
   const nameOf = new Map(((members.data ?? []) as Member[]).map(m => [Number(m.id), m.custom_name || m.name || `#${m.id}`]));
 

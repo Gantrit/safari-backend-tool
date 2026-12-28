@@ -207,19 +207,27 @@ Keys nie ins Repo schreiben; sie liegen nur in Vercel.
 
 ### Klick-Tests (Playwright)
 
-`e2e/` klickt durch alle Seiten, Creator-/Status-Filter, den Kalender (Schnellwahl, alle Zeiträume im Menü, eigener Zeitraum),
-Seitennavigation, Notizen, „Open chat“-Links, „Refresh now“ und Abmelden. Jeder Test scheitert bei Konsolenfehlern,
-Skriptfehlern, 5xx-Antworten, `NaN`/`undefined` im Inhalt oder zu langsamen Seiten (`E2E_MAX_LOAD_MS`, Standard 10 s;
-`E2E_MAX_NAV_MS` für Klicks, Standard 8 s). Ladezeiten stehen in der Ausgabe (⏱).
+Jeder Test scheitert bei Konsolenfehlern, Skriptfehlern, 5xx-Antworten, `NaN`/`undefined` im Inhalt oder zu langsamen Seiten
+(`E2E_MAX_LOAD_MS`, Standard 10 s; `E2E_MAX_NAV_MS` für Klicks, Standard 8 s). Ladezeiten stehen in der Ausgabe (⏱).
+
+| Datei | Inhalt | Läuft |
+| --- | --- | --- |
+| `public.spec.ts` | Login, Schutz aller Seiten und Schnittstellen (liest die Ordner, neue sind automatisch dabei) | gleichzeitig |
+| `pages.spec.ts` | alle Seiten, Filter, Zeiträume; **speichert nichts** | gleichzeitig, auch live |
+| `work.spec.ts` | Tests, die etwas speichern; jeder nur eigene Einträge | gleichzeitig, nur Testdaten |
+| `settings.spec.ts` | Team, Rechte, Passwörter, Telegram; setzt die Testdaten vor jedem Test zurück | nacheinander |
+
+Alle Zeiträume klickt nur der Kalender-Test durch. Die übrigen Seiten rufen sie ohne Browser ab, das prüft dasselbe und ist viel schneller.
+Fehlende Testdaten sind ein Fehler (`needs(…)`), live werden sie übersprungen. Statt fester Wartezeiten auf ein Ergebnis warten (`expect.poll`).
 
 - Test-Account: in Supabase → Authentication → *Add user* (E-Mail + Passwort, „Auto confirm“) anlegen und als `chatter` in `bt_team_members` eintragen.
   Zugangsdaten nur als Umgebungsvariablen `E2E_EMAIL` / `E2E_PASSWORD` (lokal in der Shell, in GitHub als Actions-Secrets), nie im Repo.
-- Ohne Zugangsdaten laufen nur die öffentlichen Tests (Login-Seite, Weiterleitung, `/api/sync` gesperrt).
+- Ohne Zugangsdaten laufen nur die öffentlichen Tests (Login-Seite, Weiterleitung, gesperrte Schnittstellen).
 - „Refresh now“ ruft OnlyMonsters ab und läuft nur mit `E2E_REFRESH=1`.
 
 - **Ohne Zugangsdaten, mit Testdaten:** `npm run e2e:mock` baut die App gegen `e2e/mock/server.mjs` (Ersatz für Supabase-Auth/-Tabellen und
   OnlyMonsters-Notizen, erfundene Daten in `e2e/mock/seed.mjs`) und klickt alles durch, auch Settings (Einladen, Rechte, Zugang entziehen,
-  Chatter-Sicht). Läuft in GitHub Actions bei jedem Pull Request (`.github/workflows/e2e-mock.yml`). Ändernde Settings-Tests laufen nur hier,
+  Chatter-Sicht). Läuft in GitHub Actions bei jedem Pull Request (`.github/workflows/e2e-mock.yml`), daneben Typecheck, Lint und Unit-Tests. Ändernde Settings-Tests laufen nur hier,
   nie gegen die Live-Seite.
 
 ```sh
@@ -229,6 +237,9 @@ E2E_EMAIL=… E2E_PASSWORD=… npm run e2e                 # gegen die Live-Seit
 E2E_BASE_URL=https://<preview>.vercel.app npm run e2e  # anderes Ziel
 npm run build && E2E_LOCAL=1 npm run e2e               # lokaler Build
 ```
+
+Ist Port 3100 oder 54329 belegt, bricht der Lauf ab, damit nie still ein alter Build getestet wird; `E2E_REUSE=1` benutzt den laufenden Server bewusst weiter.
+Kennt der Mock eine Tabelle oder einen Filter nicht, antwortet er mit einem Fehler: Tabelle in `seed.mjs`, Filter in `server.mjs` ergänzen.
 
 GitHub Actions (`.github/workflows/e2e.yml`) startet die Tests nach jedem Production-Deploy und per Hand (Actions → *E2E click tests* → *Run workflow*);
 der Bericht liegt als Artefakt `playwright-report` am Lauf.

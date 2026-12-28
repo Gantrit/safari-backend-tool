@@ -22,7 +22,8 @@ export function preferredLinkRows(rows: LinkClickRow[], dayOf: (iso: string) => 
   for (const row of rows) {
     if (!row.account_id || IGNORED_CLICK_SOURCES.has(row.source)) continue;
     const key = `${row.account_id}|${dayOf(row.occurred_at)}`;
-    groups.set(key, [...(groups.get(key) ?? []), row]);
+    const group = groups.get(key);
+    if (group) group.push(row); else groups.set(key, [row]);
   }
   return [...groups.entries()].map(([key, group]) => {
     const [account_id, day] = key.split('|');
@@ -64,7 +65,9 @@ export function followerHistory(rows: FollowerRow[], platformOf: (accountId: str
   }
   const byAccount = new Map<string, { day: string; followers: number }[]>();
   for (const row of [...best.values()].sort((a, b) => a.metric_date.localeCompare(b.metric_date))) {
-    byAccount.set(row.account_id, [...(byAccount.get(row.account_id) ?? []), { day: row.metric_date, followers: row.followers! }]);
+    const point = { day: row.metric_date, followers: row.followers! };
+    const list = byAccount.get(row.account_id);
+    if (list) list.push(point); else byAccount.set(row.account_id, [point]);
   }
   return byAccount;
 }

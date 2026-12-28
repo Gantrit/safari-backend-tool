@@ -1,5 +1,8 @@
 import 'server-only';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { dayKeyIn, hourIn } from '@/lib/time';
+
+export { selectAll } from '@/lib/select-all';
 
 // Zeitpunkt der Anfrage (Server-Komponenten rendern pro Request).
 export const requestTime = () => Date.now();
@@ -7,7 +10,7 @@ export const requestTime = () => Date.now();
 export const APP_TZ = process.env.APP_TIMEZONE || 'Europe/Berlin';
 
 export function dayKey(iso: string | number | Date, tz = APP_TZ) {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso));
+  return dayKeyIn(iso, tz);
 }
 
 import type { DateRange } from '@/lib/range';
@@ -25,21 +28,6 @@ export function timeAxis(range: DateRange, t: Dict) {
     return buckets.map(b => map.get(b) ?? 0);
   };
   return { labels, series, bucketOf };
-}
-
-// Supabase liefert höchstens 1000 Zeilen pro Abfrage; hier wird seitenweise geladen.
-export async function selectAll<T>(
-  build: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>,
-  pageSize = 1000,
-) {
-  const rows: T[] = [];
-  for (let from = 0; from < 100_000; from += pageSize) {
-    const { data, error } = await build(from, from + pageSize - 1);
-    if (error) throw new Error(error.message);
-    rows.push(...(data ?? []));
-    if (!data || data.length < pageSize) break;
-  }
-  return rows;
 }
 
 export type Creator = { om_account_id: number; platform: string; platform_account_id: string; username: string | null; name: string | null };
@@ -63,7 +51,7 @@ export function isTip(type: string | null) { return !!type && /^tip/i.test(type)
 export const pct = (part: number, whole: number) => (whole > 0 ? `${Math.round((part / whole) * 100)} %` : '—');
 
 export function hourOf(iso: string, tz = APP_TZ) {
-  return Number(new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', hourCycle: 'h23' }).format(new Date(iso)));
+  return hourIn(iso, tz);
 }
 
 // "Subscription", "Recurring subscription" usw.

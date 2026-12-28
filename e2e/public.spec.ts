@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { test, expect, MAX_LOAD_MS } from './fixtures';
 
 // Läuft ohne Login: Login-Seite und Schutz der App-Seiten.
@@ -50,14 +52,37 @@ async function formClipped(page: import('@playwright/test').Page) {
   });
 }
 
-for (const path of ['/', '/subs', '/welcome', '/chatter', '/traffic', '/account', '/settings']) {
-  test(`${path} redirects to login when signed out`, async ({ page }) => {
-    await page.goto(path);
-    await expect(page).toHaveURL(/\/login$/);
-  });
-}
+// Aus dem Ordner gelesen: Eine neue Seite oder Schnittstelle ist automatisch dabei.
+const files = (dir: string, name: string) => fs.readdirSync(dir, { recursive: true, encoding: 'utf8' }).filter(f => path.basename(f) === name).map(f => path.dirname(f).replaceAll('\\', '/'));
 
-test('sync API refuses anonymous calls', async ({ request }) => {
-  const res = await request.post('/api/sync');
-  expect(res.status()).toBe(401);
+test('every page sends signed-out visitors to the login', async ({ page, request }) => {
+  await page.goto('/');
+  await expect(page).toHaveURL(/\/login$/);
+  const pages = files('app/(app)', 'page.tsx').map(dir => `/${dir === '.' ? '' : dir.replace('[slug]', 'alpha')}`);
+  expect(pages.length).toBeGreaterThan(15);
+  for (const address of pages) {
+    const res = await request.get(address, { maxRedirects: 0 });
+    expect(res.status(), address).toBe(307);
+    expect(new URL(res.headers().location, res.url()).pathname, address).toBe('/login');
+  }
+});
+
+test('every API refuses anonymous calls', async ({ request }) => {
+  // Anmelden, Abmelden und „Passwort vergessen“ sind absichtlich offen; ihre Klick-Tests stehen oben und in settings.spec.ts.
+  const routes = files('app/api', 'route.ts').filter(dir => !dir.startsWith('auth/'));
+  expect(routes.length).toBeGreaterThan(10);
+  for (const route of routes) {
+    const isPost = /export (async )?function POST/.test(fs.readFileSync(`app/api/${route}/route.ts`, 'utf8'));
+    const res = isPost ? await request.post(`/api/${route}`, { data: {} }) : await request.get(`/api/${route}`);
+    // 503: Webhook ohne hinterlegtes Secret nimmt gar nichts an.
+    expect(route.startsWith('webhooks/') ? [401, 503] : [401], `/api/${route}`).toContain(res.status());
+  }
+});
+
+test('the icon exists under both addresses browsers ask for', async ({ request }) => {
+  for (const address of ['/icon.svg', '/favicon.ico']) {
+    const res = await request.get(address, { maxRedirects: 0 });
+    expect(res.status(), address).toBe(200);
+    expect(res.headers()['content-type'], address).toContain('image/svg+xml');
+  }
 });

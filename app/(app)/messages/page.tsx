@@ -11,6 +11,7 @@ import { insightsDict } from '@/lib/i18n-insights';
 import { fmtMoney, fmtNum, fmtShortDay } from '@/lib/i18n';
 import { weekStart } from '@/lib/insights';
 import { loadTargets } from '@/lib/settings-data';
+import { accountParam } from '@/lib/url';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,20 +25,20 @@ export default async function Messages({ searchParams }: { searchParams: Promise
   const M = insightsDict(t.lang).messages;
   const now = requestTime();
   const range = resolveRange(params, now, APP_TZ, '7d');
-  const fc = params.fc && Number.isFinite(Number(params.fc)) ? Number(params.fc) : null;
+  const fc = accountParam(params.fc);
   const kind = params.kind === 'mass' || params.kind === 'priority' ? params.kind : 'all';
   const sort: Sort = (SORTS as readonly string[]).includes(params.sort ?? '') ? params.sort as Sort : 'revenue';
   const db = await createClient();
   const [creators, targets, rows] = await Promise.all([
     loadCreators(db),
     loadTargets(db),
-    selectAll<Mass>((a, b) => {
+    selectAll<Mass>(() => {
       let q = db.from('bt_mass_messages').select('om_account_id, kind, id, name, text, price_gross, status, created_at, sent, viewed, replied, purchased, purchased_gross')
         .gte('created_at', range.fromIso).lte('created_at', range.toIso);
       if (fc !== null) q = q.eq('om_account_id', fc);
       if (kind !== 'all') q = q.eq('kind', kind);
-      return q.order('created_at', { ascending: false }).range(a, b);
-    }),
+      return q.order('created_at', { ascending: false });
+    }, ['om_account_id', 'kind', 'id']),
   ]);
   const creatorOf = new Map(creators.map(c => [c.om_account_id, c]));
   const sum = (list: Mass[], f: (m: Mass) => number | null) => list.reduce((a, m) => a + (Number(f(m)) || 0), 0);
@@ -67,7 +68,7 @@ export default async function Messages({ searchParams }: { searchParams: Promise
   // Raten mit einer Nachkommastelle: Mass-Message-Raten liegen oft unter 1 %.
   const pctOrDash = (a: number | null, b: number | null) => (a == null || !b ? '—' : `${Math.round((a / b) * 1000) / 10} %`);
   const fine = (v: number | null) => (v == null ? '—' : `${Math.round(v * 10) / 10} %`);
-  const baseParams = { ...rangeQuery(range), fc: params.fc, kind: params.kind, sort: params.sort };
+  const baseParams = { ...rangeQuery(range), fc: fc?.toString(), kind: params.kind, sort: params.sort };
 
   return <>
     <div className="page-head">
@@ -81,7 +82,7 @@ export default async function Messages({ searchParams }: { searchParams: Promise
       </div>
     </div>
     <div className="filters">
-      <FilterLinks base="/messages" param="fc" current={params.fc ?? ''} params={baseParams}
+      <FilterLinks base="/messages" param="fc" current={fc?.toString() ?? ''} params={baseParams}
         options={[{ value: '', label: t.common.allCreators }, ...creators.map(c => ({ value: String(c.om_account_id), label: creatorLabel(c) }))]} />
       <FilterLinks base="/messages" param="kind" current={kind === 'all' ? '' : kind} params={baseParams}
         options={[{ value: '', label: M.kinds.all }, { value: 'mass', label: M.kinds.mass }, { value: 'priority', label: M.kinds.priority }]} />

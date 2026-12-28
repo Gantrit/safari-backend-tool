@@ -51,7 +51,8 @@ export async function POST(request: Request) {
   const saveFan = async (accountId: number, fanId: string, username: string | null, customName: string | null) => {
     if (!username && !customName) return;
     await db.from('bt_fans').upsert({
-      om_account_id: accountId, fan_id: fanId, username, custom_name: customName, updated_at: new Date().toISOString(),
+      // Nur bekannte Namen schreiben: ein leeres Feld im Webhook löscht sonst den gespeicherten Namen.
+      om_account_id: accountId, fan_id: fanId, ...(username ? { username } : {}), ...(customName ? { custom_name: customName } : {}), updated_at: new Date().toISOString(),
     }, { onConflict: 'om_account_id,fan_id' });
   };
 

@@ -44,10 +44,13 @@ export class OmError extends Error {
 
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
+/** Ohne Antwort nach dieser Zeit gilt ein Aufruf als gescheitert; sonst hinge ein Abgleich bis zum Vercel-Limit. */
+const TIMEOUT_MS = 30_000;
+
 async function omGet<T>(path: string, query: Record<string, string | number | undefined> = {}, attempt = 0): Promise<T> {
   const url = new URL(path, BASE_URL);
   for (const [name, value] of Object.entries(query)) if (value !== undefined) url.searchParams.set(name, String(value));
-  const response = await fetch(url, { headers: { 'x-om-auth-token': apiKey(), Accept: 'application/json' }, cache: 'no-store' });
+  const response = await fetch(url, { headers: { 'x-om-auth-token': apiKey(), Accept: 'application/json' }, cache: 'no-store', signal: AbortSignal.timeout(TIMEOUT_MS) });
   if (response.status === 429 && attempt < 5) {
     const retryAfter = Number(response.headers.get('retry-after')) || 2 ** attempt;
     await sleep(retryAfter * 1000 + 250);
@@ -230,7 +233,7 @@ export function markChatUnread(omAccountId: number, fanId: string) {
   return perAccount(`unread:${omAccountId}`, async () => {
     const url = new URL(`/api/v0/accounts/${omAccountId}/chats/${encodeURIComponent(fanId)}/mark-as-unread`, BASE_URL);
     for (let attempt = 0; attempt < 3; attempt++) {
-      const response = await fetch(url, { method: 'POST', headers: { 'x-om-auth-token': apiKey(), Accept: 'application/json' }, cache: 'no-store' });
+      const response = await fetch(url, { method: 'POST', headers: { 'x-om-auth-token': apiKey(), Accept: 'application/json' }, cache: 'no-store', signal: AbortSignal.timeout(TIMEOUT_MS) });
       if (response.status === 204 || response.ok) return true;
       // 429 und unbekannter Ausgang (502/504) dürfen laut Doku wiederholt werden (idempotent).
       if ([429, 502, 504].includes(response.status)) { await sleep(1500 * (attempt + 1)); continue; }
@@ -281,5 +284,6 @@ export async function listPriorityCampaigns(omAccountId: number) {
 
 /** Fan-IDs mit Chat-Aktivität in den letzten 2 Tagen (OnlyMonsters liefert keinen Online-Status). */
 export function listActiveFans(omAccountId: number) {
-  return omGet<{ fan_ids?: (string | number)[] }>(`/api/v0/accounts/${omAccountId}/fans`, { limit: 10000 }).then(d => (d.fan_ids ?? []).map(String));
+  // Gleiches Limit wie getFan (1 Anfrage pro Sekunde für alle Creator): Parallel gestartet endete jede Nacht ein Creator mit 429.
+  return perAccount('fans', () => omGet<{ fan_ids?: (string | number)[] }>(`/api/v0/accounts/${omAccountId}/fans`, { limit: 10000 })).then(d => (d.fan_ids ?? []).map(String));
 }

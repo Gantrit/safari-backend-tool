@@ -32,10 +32,10 @@ export default async function Creators({ searchParams }: { searchParams: Promise
     ? Promise.resolve(build(base().in('om_account_id', acc))).then(r => (typeof r.count === 'number' ? r.count : null))
     : Promise.resolve(null);
   const [txs, notes, counts] = await Promise.all([
-    ids.length ? selectAll<{ om_account_id: number; amount: number; type: string | null }>((a, b) => db.from('bt_transactions').select('om_account_id, amount, type')
-      .in('om_account_id', ids).gte('occurred_at', range.fromIso).lte('occurred_at', range.toIso).range(a, b)) : Promise.resolve([]),
-    ids.length ? selectAll<{ om_account_id: number; fan_id: string }>((a, b) => db.from('bt_fan_notes').select('om_account_id, fan_id')
-      .in('om_account_id', ids).gte('updated_at', range.fromIso).lte('updated_at', range.toIso).range(a, b)) : Promise.resolve([]),
+    ids.length ? selectAll<{ om_account_id: number; amount: number; type: string | null }>(() => db.from('bt_transactions').select('om_account_id, amount, type')
+      .in('om_account_id', ids).gte('occurred_at', range.fromIso).lte('occurred_at', range.toIso), ['id']) : Promise.resolve([]),
+    ids.length ? selectAll<{ om_account_id: number; fan_id: string }>(() => db.from('bt_fan_notes').select('om_account_id, fan_id')
+      .in('om_account_id', ids).gte('updated_at', range.fromIso).lte('updated_at', range.toIso), ['id']) : Promise.resolve([]),
     Promise.all(active.map(c => Promise.all([
       count(c.om_account_ids, q => q.gte('spent', targets.whale_min_spend)),
       count(c.om_account_ids, q => q.gte('spent', targets.big_spender_min).lt('spent', targets.whale_min_spend)),

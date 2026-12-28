@@ -3,15 +3,19 @@ import { fanLabel, type FanName } from '@/lib/fan-name-queue';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { mergeTargets, parseNotesTemplate, DEFAULT_NOTES_TEMPLATE } from '@/lib/targets';
 
-// Zielwerte und Notiz-Vorlage (bt_settings). Fehlt die Tabelle oder ein Eintrag, gelten die Standardwerte.
-export async function loadTargets(db: SupabaseClient) {
-  const { data } = await db.from('bt_settings').select('value').eq('key', 'targets').maybeSingle();
-  return mergeTargets(data?.value ?? null);
+/** Eine Einstellung (bt_settings). Nur ein fehlender Eintrag ist null; ein Datenbankfehler gilt nicht als „Standardwert“. */
+export async function loadSetting<T = unknown>(db: SupabaseClient, key: string): Promise<T | null> {
+  const { data, error } = await db.from('bt_settings').select('value').eq('key', key).maybeSingle();
+  if (error) throw new Error(`Settings: ${error.message}`);
+  return (data?.value as T | undefined) ?? null;
 }
 
+// Zielwerte und Notiz-Vorlage: ohne eigenen Eintrag gelten die Standardwerte.
+export const loadTargets = async (db: SupabaseClient) => mergeTargets(await loadSetting(db, 'targets'));
+
 export async function loadNotesTemplateLines(db: SupabaseClient): Promise<string[]> {
-  const { data } = await db.from('bt_settings').select('value').eq('key', 'notes_template').maybeSingle();
-  return Array.isArray(data?.value) ? (data!.value as unknown[]).map(String) : DEFAULT_NOTES_TEMPLATE;
+  const value = await loadSetting(db, 'notes_template');
+  return Array.isArray(value) ? value.map(String) : DEFAULT_NOTES_TEMPLATE;
 }
 
 export const loadNotesFields = async (db: SupabaseClient) => parseNotesTemplate(await loadNotesTemplateLines(db));
@@ -28,7 +32,8 @@ export async function loadFanNames(db: SupabaseClient, keys: { om_account_id: nu
     const chunks: string[][] = [];
     for (let i = 0; i < ids.length; i += 150) chunks.push(ids.slice(i, i + 150));
     return chunks.map(async chunk => {
-      const { data } = await db.from('bt_fans').select('om_account_id, fan_id, username, custom_name, updated_at').eq('om_account_id', acc).in('fan_id', chunk);
+      const { data, error } = await db.from('bt_fans').select('om_account_id, fan_id, username, custom_name, updated_at').eq('om_account_id', acc).in('fan_id', chunk);
+      if (error) throw new Error(error.message);
       for (const f of (data ?? []) as FanName[]) out.set(`${f.om_account_id}:${f.fan_id}`, f);
     });
   }));
@@ -55,7 +60,8 @@ export async function loadSpent(db: SupabaseClient, keys: { om_account_id: numbe
 
 /** Frühester Tag, bis zu dem die Historie aller Creator geladen ist (null = noch nichts nachgeladen). */
 export async function historyLoadedSince(db: SupabaseClient) {
-  const { data } = await db.from('bt_sync_state').select('key, value').like('key', 'history:%');
+  const { data, error } = await db.from('bt_sync_state').select('key, value').like('key', 'history:%');
+  if (error) throw new Error(error.message);
   const dates = (data ?? []).map(r => (r.value as { earliest?: string }).earliest).filter((v): v is string => !!v);
   return dates.length ? dates.sort().at(-1)! : null;
 }

@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { requirePage } from '@/components/app-shell';
 import { FilterLinks } from '@/components/filters';
-import { hrefWith } from '@/lib/url';
+import { accountParam, hrefWith } from '@/lib/url';
 import { DateRangePicker } from '@/components/date-range';
 import { RefreshButton } from '@/components/refresh-button';
 import { LocalTime } from '@/components/local-time';
@@ -26,7 +26,7 @@ export default async function WelcomeTracking({ searchParams }: { searchParams: 
   const L = t.welcome;
   const now = requestTime();
   const range = resolveRange(params, now, APP_TZ, '7d');
-  const creatorFilter = params.creator ? Number(params.creator) : null;
+  const creatorFilter = accountParam(params.creator);
   const num = (v: number | null | undefined) => fmtNum(t.lang, v);
 
   const db = await createClient();
@@ -34,13 +34,13 @@ export default async function WelcomeTracking({ searchParams }: { searchParams: 
   const snapSince = new Date(Date.parse(range.fromIso) - 2 * 86400_000).toISOString();
   const [creators, snaps, subs, welcome] = await Promise.all([
     loadCreators(db),
-    selectAll<Snapshot>((a, b) => byCreator(db.from('bt_auto_message_snapshots')
+    selectAll<Snapshot>(() => byCreator(db.from('bt_auto_message_snapshots')
       .select('om_account_id, campaign_id, status, campaign_created_at, taken_at, targeted, sent, replied')
-      .gte('taken_at', snapSince)).order('taken_at').range(a, b)),
-    selectAll<Sub>((a, b) => byCreator(db.from('bt_subscriptions').select('om_account_id, fan_id, subscribed_at')
-      .gte('subscribed_at', range.fromIso).lte('subscribed_at', range.toIso).eq('action', 'subscribe')).order('subscribed_at').range(a, b)),
-    selectAll<Welcome>((a, b) => byCreator(db.from('bt_welcome_status').select('om_account_id, fan_id, status, subscribed_at')
-      .gte('subscribed_at', range.fromIso).lte('subscribed_at', range.toIso)).range(a, b)),
+      .gte('taken_at', snapSince)).order('taken_at'), ['id']),
+    selectAll<Sub>(() => byCreator(db.from('bt_subscriptions').select('om_account_id, fan_id, subscribed_at')
+      .gte('subscribed_at', range.fromIso).lte('subscribed_at', range.toIso).eq('action', 'subscribe')).order('subscribed_at'), ['id']),
+    selectAll<Welcome>(() => byCreator(db.from('bt_welcome_status').select('om_account_id, fan_id, status, subscribed_at')
+      .gte('subscribed_at', range.fromIso).lte('subscribed_at', range.toIso)), ['om_account_id', 'fan_id']),
   ]);
   const shownCreators = creators.filter(c => creatorFilter === null || c.om_account_id === creatorFilter);
 
@@ -88,11 +88,13 @@ export default async function WelcomeTracking({ searchParams }: { searchParams: 
 
   const { labels, series } = timeAxis(range, t);
   const checkedRows = rows.filter(r => r.status);
-  const daily = range.days.map(day => ({ day, ...tally(rows.filter(r => dayKey(r.subscribed_at) === day)), om: omDay(day) }));
+  const rowsByDay = new Map<string, typeof rows>(range.days.map(d => [d, []]));
+  for (const r of rows) rowsByDay.get(dayKey(r.subscribed_at))?.push(r);
+  const daily = [...rowsByDay].map(([day, list]) => ({ day, ...tally(list), om: omDay(day) }));
   const perCreator = shownCreators.map(c => ({ c, ...tally(rows.filter(r => r.om_account_id === c.om_account_id)), om: omRange(c.om_account_id) }))
     .sort((a, b) => b.subs - a.subs);
 
-  const baseParams = { ...rangeQuery(range), creator: params.creator };
+  const baseParams = { ...rangeQuery(range), creator: creatorFilter?.toString() };
 
   return <>
     <div className="page-head">
@@ -106,7 +108,7 @@ export default async function WelcomeTracking({ searchParams }: { searchParams: 
       </div>
     </div>
     <div className="filters">
-      <FilterLinks base="/welcome" param="creator" current={params.creator ?? ''} params={baseParams}
+      <FilterLinks base="/welcome" param="creator" current={creatorFilter?.toString() ?? ''} params={baseParams}
         options={[{ value: '', label: t.common.allCreators }, ...creators.map(c => ({ value: String(c.om_account_id), label: creatorLabel(c) }))]} />
     </div>
 

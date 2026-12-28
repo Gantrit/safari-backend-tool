@@ -16,6 +16,7 @@ import { insightsDict } from '@/lib/i18n-insights';
 import { fmtDate, fmtMoney, fmtNum } from '@/lib/i18n';
 import { fanAlerts, isActiveSub, lastActiveAt, lastChatOf, priorityScore, segmentOf, SEGMENTS, type ChatStateRow, type FanSummary, type Segment } from '@/lib/insights';
 import { historyLoadedSince, loadFanNames, loadTargets } from '@/lib/settings-data';
+import { accountParam } from '@/lib/url';
 
 export const dynamic = 'force-dynamic';
 // Hintergrund-Lesen der Chats (after) braucht bis zu ~60 s.
@@ -42,14 +43,14 @@ export default async function Fans({ searchParams }: { searchParams: Promise<Rec
   const legacyView = VIEWS.includes(params.seg as View) ? params.seg as View : null;
   const view: View = VIEWS.includes(params.view as View) ? params.view as View : legacyView ?? 'all';
   const seg: Segment | 'all' = (SEGMENTS as string[]).includes(params.seg ?? '') ? params.seg as Segment : 'all';
-  const fc = params.fc && Number.isFinite(Number(params.fc)) ? Number(params.fc) : null;
+  const fc = accountParam(params.fc);
   const db = await createClient();
   const byCreator = <Q,>(q: Q): Q => fc === null ? q : (q as unknown as { eq: (c: string, v: number) => Q }).eq('om_account_id', fc);
   const [targets, creators, recentChats, activeState, historySince] = await Promise.all([
     loadTargets(db),
     loadCreators(db),
-    selectAll<ChatStateRow>((a, b) => byCreator(db.from('bt_chat_state').select(CHAT_COLS)
-      .gte('last_fan_msg_at', new Date(now - 24 * 3600_000).toISOString())).range(a, b)),
+    selectAll<ChatStateRow>(() => byCreator(db.from('bt_chat_state').select(CHAT_COLS)
+      .gte('last_fan_msg_at', new Date(now - 24 * 3600_000).toISOString())), ['om_account_id', 'fan_id']),
     db.from('bt_sync_state').select('key, value').like('key', 'active_fans:%'),
     historyLoadedSince(db),
   ]);
@@ -132,11 +133,12 @@ export default async function Fans({ searchParams }: { searchParams: Promise<Rec
       const ids = shownRows.filter(r => r.f.om_account_id === acc).map(r => r.f.fan_id);
       const [chats, txs] = await Promise.all([
         db.from('bt_chat_state').select(SCAN_COLS).eq('om_account_id', acc).in('fan_id', ids),
-        db.from('bt_transactions').select('om_account_id, fan_id, amount, type').eq('om_account_id', acc).in('fan_id', ids)
-          .gte('occurred_at', range.fromIso).lte('occurred_at', range.toIso).limit(5000),
+        selectAll<{ om_account_id: number; fan_id: string; amount: number; type: string | null }>(() => db.from('bt_transactions').select('om_account_id, fan_id, amount, type')
+          .eq('om_account_id', acc).in('fan_id', ids).gte('occurred_at', range.fromIso).lte('occurred_at', range.toIso), ['id']),
       ]);
+      if (chats.error) throw new Error(chats.error.message);
       for (const c of (chats.data ?? []) as ChatStateRow[]) chatOf.set(key(c), c);
-      for (const x of (txs.data ?? []) as { om_account_id: number; fan_id: string; amount: number; type: string | null }[]) {
+      for (const x of txs) {
         if (x.type && /subscription/i.test(x.type)) continue;
         inRange.set(key(x), (inRange.get(key(x)) ?? 0) + Number(x.amount));
       }
@@ -155,7 +157,7 @@ export default async function Fans({ searchParams }: { searchParams: Promise<Rec
   const [whales, bigs, buyers] = counts.map(c => (typeof c.count === 'number' && Number.isFinite(c.count) ? c.count : null));
   const segCount: Partial<Record<Segment, number | null>> = { whale: whales, big: bigs, buyer: buyers };
   const since = historySince ? day(historySince) : null;
-  const baseParams = { ...rangeQuery(range), fc: params.fc, seg: seg === 'all' ? undefined : seg, view: view === 'all' ? undefined : view };
+  const baseParams = { ...rangeQuery(range), fc: fc?.toString(), seg: seg === 'all' ? undefined : seg, view: view === 'all' ? undefined : view };
   const listHint = view === 'nosale' ? F.listHints.nosale(targets.whale_no_ppv_days) : F.listHints[view];
 
   return <>
@@ -170,15 +172,15 @@ export default async function Fans({ searchParams }: { searchParams: Promise<Rec
       </div>
     </div>
     <div className="filters">
-      <FilterLinks base="/fans" param="fc" current={params.fc ?? ''} params={baseParams}
+      <FilterLinks base="/fans" param="fc" current={fc?.toString() ?? ''} params={baseParams}
         options={[{ value: '', label: t.common.allCreators }, ...creators.map(c => ({ value: String(c.om_account_id), label: creatorLabel(c) }))]} />
     </div>
 
     <section className="kpis">
-      {(['whale', 'big', 'buyer'] as Segment[]).map(s => <a key={s} className="kpi" href={`/fans?seg=${s}${params.fc ? `&fc=${params.fc}` : ''}`}>
+      {(['whale', 'big', 'buyer'] as Segment[]).map(s => <a key={s} className="kpi" href={`/fans?seg=${s}${fc ? `&fc=${fc}` : ''}`}>
         <span>{F.segments[s]}</span><strong>{segCount[s] == null ? '—' : fmtNum(t.lang, segCount[s]!)}</strong><small>{hints[s]} · {F.allTime(since)}</small></a>)}
-      <a className="kpi" href={`/fans?view=waiting${params.fc ? `&fc=${params.fc}` : ''}`}><span>{F.filters.waiting}</span><strong className={waiting.size ? 'danger-text' : undefined}>{waiting.size}</strong><small>{A.sections.waiting}</small></a>
-      <a className="kpi" href={`/fans?view=active${params.fc ? `&fc=${params.fc}` : ''}`}><span>{F.filters.active}</span><strong>{active.size ? fmtNum(t.lang, active.size) : '—'}</strong><small>OnlyMonsters</small></a>
+      <a className="kpi" href={`/fans?view=waiting${fc ? `&fc=${fc}` : ''}`}><span>{F.filters.waiting}</span><strong className={waiting.size ? 'danger-text' : undefined}>{waiting.size}</strong><small>{A.sections.waiting}</small></a>
+      <a className="kpi" href={`/fans?view=active${fc ? `&fc=${fc}` : ''}`}><span>{F.filters.active}</span><strong>{active.size ? fmtNum(t.lang, active.size) : '—'}</strong><small>OnlyMonsters</small></a>
     </section>
 
     <section className="card">

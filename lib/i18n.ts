@@ -84,7 +84,7 @@ const en = {
     openCount: (n: number) => `${n} open`, fanListShown: 'in list', creatorHead: (n: number, open: number) => `${n} new · ${open} open`,
     copyLink: 'Copy chat link', copied: 'Copied', copyUser: 'Copy @username', openBrowser: 'Open in browser', openOm: 'Open in OnlyMonsters',
     copyHint: 'Chat link copied. In OnlyMonsters open the creator, press Ctrl+L (Mac: ⌘+L) and paste.', copyFailed: 'Copy failed, select the link:',
-    filters: { open: 'Open', unseen: 'Not seen', seen: 'Seen, ignored', replied: 'Replied', all: 'All' },
+    filters: { open: 'Open', unseen: 'Not seen', seen: 'Seen, ignored', no_message: 'No message from us', replied: 'Replied', all: 'All' },
     fanCols: { fan: 'Fan', creator: 'Creator', subscribed: 'Subscribed', group: 'New / returning', sub: 'Subscription', welcome: 'Welcome message', lastChatter: 'Last chatter' },
     free: 'Free/Trial', pending: 'Not checked yet', replyAt: 'Reply', checked: 'checked', openChat: 'Open chat', noLink: 'no link', noRows: 'No subs for this filter.',
     footnote: 'The fan list shows every new sub of the range, first-time and returning, so the filters add up to the numbers above. Returning fans usually get no auto welcome message; for them the tool checks whether they saw or answered any message from us since they subscribed again. “Seen” means OnlyFans shows two ticks on at least one of our messages since the sub. New subs are re-checked for 48 hours, later replies come via webhook. “Copy chat link” copies the OnlyFans chat link: in the OnlyMonsters browser open the creator, press Ctrl+L (Mac: ⌘+L), paste, Enter. OnlyMonsters has no public link that opens a chat directly from outside.',
@@ -301,7 +301,7 @@ const de: Dict = {
     openCount: (n: number) => `${n} offen`, fanListShown: 'in der Liste', creatorHead: (n: number, open: number) => `${n} neu · ${open} offen`,
     copyLink: 'Chat-Link kopieren', copied: 'Kopiert', copyUser: '@Username kopieren', openBrowser: 'Im Browser öffnen', openOm: 'In OnlyMonsters öffnen',
     copyHint: 'Chat-Link kopiert. In OnlyMonsters den Creator öffnen, Strg+L (Mac: ⌘+L) drücken und einfügen.', copyFailed: 'Kopieren ging nicht, Link markieren:',
-    filters: { open: 'Offen', unseen: 'Nicht gesehen', seen: 'Gesehen, ignoriert', replied: 'Beantwortet', all: 'Alle' },
+    filters: { open: 'Offen', unseen: 'Nicht gesehen', seen: 'Gesehen, ignoriert', no_message: 'Keine Nachricht von uns', replied: 'Beantwortet', all: 'Alle' },
     fanCols: { fan: 'Fan', creator: 'Creator', subscribed: 'Abonniert', group: 'Neu / Rückkehrer', sub: 'Abo', welcome: 'Welcome-Message', lastChatter: 'Letzter Chatter' },
     free: 'Gratis/Trial', pending: 'Noch nicht geprüft', replyAt: 'Antwort', checked: 'geprüft', openChat: 'Chat öffnen', noLink: 'kein Link', noRows: 'Keine Subs für diesen Filter.',
     footnote: 'Die Fan-Liste zeigt jedes neue Abo im Zeitraum, Erst-Abos und Rückkehrer, damit die Filter zu den Zahlen oben passen. Rückkehrer bekommen meist keine automatische Welcome-Message; bei ihnen prüft das Tool, ob sie seit dem erneuten Abo eine Nachricht von uns gesehen oder beantwortet haben. „Gesehen“ heißt: OnlyFans zeigt zwei Haken bei mindestens einer unserer Nachrichten seit dem Abo. Neue Abos werden 48 Stunden lang nachgeprüft, spätere Antworten kommen über den Webhook. „Chat-Link kopieren“ kopiert den OnlyFans-Chat-Link: im OnlyMonsters-Browser den Creator öffnen, Strg+L (Mac: ⌘+L), einfügen, Enter. OnlyMonsters hat keinen öffentlichen Link, der einen Chat direkt von außen öffnet.',
@@ -444,8 +444,26 @@ export const DICTS: Record<Lang, Dict> = { en, de };
 export const dict = (lang: Lang) => DICTS[lang];
 
 // Formatierung passend zur Sprache
-export const fmtNum = (lang: Lang, v: number | null | undefined) => v == null ? '—' : new Intl.NumberFormat(LOCALE[lang]).format(v);
-export const fmtMoney = (lang: Lang, v: number | null | undefined) => v == null ? '—' : new Intl.NumberFormat(LOCALE[lang], { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(v);
+// Einmal je Sprache gebaut: Zahlenformate anzulegen ist teuer, und jede Tabelle nutzt sie hundertfach.
+const NUMBER = { en: new Intl.NumberFormat(LOCALE.en), de: new Intl.NumberFormat(LOCALE.de) };
+const USD_FORMAT = { style: 'currency', currency: 'USD', maximumFractionDigits: 0 } as const;
+const MONEY = { en: new Intl.NumberFormat(LOCALE.en, USD_FORMAT), de: new Intl.NumberFormat(LOCALE.de, USD_FORMAT) };
+export const fmtNum = (lang: Lang, v: number | null | undefined) => v == null ? '—' : NUMBER[lang].format(v);
+export const fmtMoney = (lang: Lang, v: number | null | undefined) => v == null ? '—' : MONEY[lang].format(v);
+
+// Uhrzeiten immer in Berliner Zeit, wie die Tagesgrenzen: Ohne feste Zeitzone rechnet der Server in UTC und der Browser in der Zone des Geräts.
+const STAMP_STYLES = {
+  time: { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' },
+  short: { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' },
+  full: { dateStyle: 'medium', timeStyle: 'medium', hourCycle: 'h23' },
+} as const;
+const stamps = new Map<string, Intl.DateTimeFormat>();
+export function fmtStamp(lang: Lang, iso: string, style: keyof typeof STAMP_STYLES) {
+  const key = `${lang}:${style}`;
+  let format = stamps.get(key);
+  if (!format) stamps.set(key, format = new Intl.DateTimeFormat(LOCALE[lang], { ...STAMP_STYLES[style], timeZone: 'Europe/Berlin' }));
+  return format.format(new Date(iso));
+}
 export const fmtShortDay = (lang: Lang, day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString(LOCALE[lang], { day: 'numeric', month: 'short', timeZone: 'UTC' });
 export const fmtDate = (lang: Lang, day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString(LOCALE[lang], { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 export const fmtWeekday = (lang: Lang, day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString(LOCALE[lang], { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });

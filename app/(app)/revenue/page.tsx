@@ -8,7 +8,7 @@ import { Ago } from '@/components/local-time';
 import { Donut } from '@/components/charts';
 import { createClient } from '@/lib/supabase/server';
 import { APP_TZ, creatorLabel, dayKey, loadCreators, pct, requestTime, selectAll } from '@/lib/data';
-import { addDays, resolveRange, rangeQuery } from '@/lib/range';
+import { addDays, inRange, resolveRange, rangeQuery } from '@/lib/range';
 import { dayStartUtc } from '@/lib/time';
 import { getT } from '@/lib/i18n-server';
 import { insightsDict } from '@/lib/i18n-insights';
@@ -16,6 +16,7 @@ import { fmtMoney, fmtNum, fmtShortDay } from '@/lib/i18n';
 import { classifySub, SUB_KINDS } from '@/lib/subs';
 import { conversion, revenueSplit, SOURCES, topSpenders, weeklyCohorts, type SubRow, type TxRow } from '@/lib/insights';
 import { historyLoadedSince, loadFanNames, loadTargets } from '@/lib/settings-data';
+import { accountParam } from '@/lib/url';
 
 // Zeit für das Nachladen der Fan-Namen im Hintergrund (nach der Antwort).
 export const maxDuration = 90;
@@ -31,7 +32,7 @@ export default async function Revenue({ searchParams }: { searchParams: Promise<
   const R = insightsDict(t.lang).revenue;
   const now = requestTime();
   const range = resolveRange(params, now, APP_TZ, '7d');
-  const fc = params.fc && Number.isFinite(Number(params.fc)) ? Number(params.fc) : null;
+  const fc = accountParam(params.fc);
   const db = await createClient();
   const byCreator = <Q,>(q: Q): Q => fc === null ? q : (q as unknown as { eq: (c: string, v: number) => Q }).eq('om_account_id', fc);
   const targets = await loadTargets(db);
@@ -43,13 +44,13 @@ export default async function Revenue({ searchParams }: { searchParams: Promise<
 
   const [creators, txs, subs, historySince] = await Promise.all([
     loadCreators(db),
-    selectAll<TxRow>((a, b) => byCreator(db.from('bt_transactions').select('om_account_id, fan_id, amount, type, occurred_at')
-      .gte('occurred_at', earliest)).order('occurred_at').range(a, b)),
-    selectAll<SubRow>((a, b) => byCreator(db.from('bt_subscriptions').select('om_account_id, fan_id, subscribed_at, expires_at, price_gross, action, type')
-      .gte('subscribed_at', earliest).eq('action', 'subscribe')).order('subscribed_at').range(a, b)),
+    selectAll<TxRow>(() => byCreator(db.from('bt_transactions').select('om_account_id, fan_id, amount, type, occurred_at')
+      .gte('occurred_at', earliest)).order('occurred_at'), ['id']),
+    selectAll<SubRow>(() => byCreator(db.from('bt_subscriptions').select('om_account_id, fan_id, subscribed_at, expires_at, price_gross, action, type')
+      .gte('subscribed_at', earliest).eq('action', 'subscribe')).order('subscribed_at'), ['id']),
     historyLoadedSince(db),
   ]);
-  const rangeTx = txs.filter(x => x.occurred_at >= range.fromIso && x.occurred_at <= range.toIso);
+  const rangeTx = txs.filter(x => inRange(x.occurred_at, range));
 
   // Erstes Abo je Fan (alle geladenen Abos) für „neu vs. alt“
   const fanKeys = [...new Map(rangeTx.filter(x => x.fan_id).map(x => [`${x.om_account_id}:${x.fan_id}`, { om_account_id: x.om_account_id, fan_id: x.fan_id! }])).values()];
@@ -71,17 +72,17 @@ export default async function Revenue({ searchParams }: { searchParams: Promise<
   const creatorOf = new Map(creators.map(c => [c.om_account_id, c]));
 
   const opts = { days: targets.trial_buy_days, bigMin: targets.big_spender_min, lowMax: targets.low_spender_max, now };
-  const newSubs = subs.filter(s => s.subscribed_at >= range.fromIso && s.subscribed_at <= range.toIso);
+  const newSubs = subs.filter(s => inRange(s.subscribed_at, range));
   const conv = conversion(newSubs, txs, opts);
   const byKind = SUB_KINDS.map(k => ({ k, ...conversion(newSubs.filter(s => kindOf(s) === k), txs, opts) })).filter(x => x.subs > 0);
-  const cohorts = weeklyCohorts(subs.filter(s => s.subscribed_at >= cohortFromIso && kindOf(s) !== 'paid'), txs, iso => dayKey(iso), opts);
-  const median = (xs: number[]) => { if (!xs.length) return null; const s = [...xs].sort((a, b) => a - b); return s[Math.floor(s.length / 2)]; };
+  const cohorts = weeklyCohorts(subs.filter(s => Date.parse(s.subscribed_at) >= Date.parse(cohortFromIso) && kindOf(s) !== 'paid'), txs, iso => dayKey(iso), opts);
+  const median = (xs: number[]) => { if (!xs.length) return null; const s = [...xs].sort((a, b) => a - b); const mid = s.length >> 1; return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2; };
   const firstBuy = median(conv.firstBuyHours);
 
   const money = (v: number | null | undefined) => fmtMoney(t.lang, v);
   const num = (v: number | null | undefined) => fmtNum(t.lang, v);
   const per100 = (a: number, b: number) => (b ? Math.round((a / b) * 1000) / 10 : null);
-  const baseParams = { ...rangeQuery(range), fc: params.fc };
+  const baseParams = { ...rangeQuery(range), fc: fc?.toString() };
 
   return <>
     <div className="page-head">
@@ -95,7 +96,7 @@ export default async function Revenue({ searchParams }: { searchParams: Promise<
       </div>
     </div>
     <div className="filters">
-      <FilterLinks base="/revenue" param="fc" current={params.fc ?? ''} params={baseParams}
+      <FilterLinks base="/revenue" param="fc" current={fc?.toString() ?? ''} params={baseParams}
         options={[{ value: '', label: t.common.allCreators }, ...creators.map(c => ({ value: String(c.om_account_id), label: creatorLabel(c) }))]} />
     </div>
 

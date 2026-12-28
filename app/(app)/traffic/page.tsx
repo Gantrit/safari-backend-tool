@@ -39,9 +39,9 @@ export default async function Traffic({ searchParams }: { searchParams: Promise<
   const db = await createClient();
   const [accountsRes, clicks, subs, followers, linksRes, runsRes] = await Promise.all([
     db.from('social_accounts').select('id, platform, username, profile_url, active, onlymonster_link_id, onlymonster_link_active, creator:creators(id, name)').order('username'),
-    selectAll<LinkClickRow>((a, b) => db.from('link_clicks').select('account_id, occurred_at, source, page_views, clicks').gte('occurred_at', since).lte('occurred_at', range.toIso).order('occurred_at').range(a, b)),
-    selectAll<Sub>((a, b) => db.from('subscriptions').select('social_account_id, creator_id, subscribed_at, total_spent, subscription_price, action:raw->subscription->>action').gte('subscribed_at', since).lte('subscribed_at', range.toIso).order('subscribed_at').range(a, b)),
-    selectAll<FollowerRow>((a, b) => db.from('social_metric_snapshots').select('account_id, metric_date, followers, source').not('followers', 'is', null).order('metric_date').range(a, b)),
+    selectAll<LinkClickRow>(() => db.from('link_clicks').select('account_id, occurred_at, source, page_views, clicks').gte('occurred_at', since).lte('occurred_at', range.toIso).order('occurred_at'), ['id']),
+    selectAll<Sub>(() => db.from('subscriptions').select('social_account_id, creator_id, subscribed_at, total_spent, subscription_price, action:raw->subscription->>action').gte('subscribed_at', since).lte('subscribed_at', range.toIso).order('subscribed_at'), ['id']),
+    selectAll<FollowerRow>(() => db.from('social_metric_snapshots').select('account_id, metric_date, followers, source').not('followers', 'is', null).order('metric_date'), ['id']),
     db.from('onlymonster_tracking_links').select('external_id, name, clicks, subscribers, remote_active'),
     db.from('sync_runs').select('source, status, finished_at, error').order('started_at', { ascending: false }).limit(80),
   ]);
@@ -66,11 +66,10 @@ export default async function Traffic({ searchParams }: { searchParams: Promise<
   const history = followerHistory(followers, id => platformOf.get(id));
 
   const totals = { opens: sumOf(funnel, 'page_views'), clicks: sumOf(funnel, 'clicks'), newSubs: count(shownSubs, 'new'), returning: count(shownSubs, 'returning'), spent: spent(shownSubs) };
-  const daily = days.map(d => ({
-    opens: funnel.filter(r => r.day === d).reduce((s, r) => s + (r.page_views ?? 0), 0),
-    clicks: funnel.filter(r => r.day === d).reduce((s, r) => s + (r.clicks ?? 0), 0),
-    subs: shownSubs.filter(s => dayKey(s.subscribed_at) === d && trackerSubCategory(s.action) === 'new').length,
-  }));
+  const byDay = new Map(days.map(d => [d, { opens: 0, clicks: 0, subs: 0 }]));
+  for (const r of funnel) { const day = byDay.get(r.day); if (day) { day.opens += r.page_views ?? 0; day.clicks += r.clicks ?? 0; } }
+  for (const s of shownSubs) { const day = trackerSubCategory(s.action) === 'new' ? byDay.get(dayKey(s.subscribed_at)) : undefined; if (day) day.subs++; }
+  const daily = [...byDay.values()];
 
   const rows = accounts.map(a => {
     const f = funnel.filter(r => r.account_id === a.id);

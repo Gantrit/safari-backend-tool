@@ -1,6 +1,9 @@
-import { test as base, expect, type Locator, type Page } from '@playwright/test';
+import { test as base, expect, type Browser, type Locator, type Page } from '@playwright/test';
 
 export const hasLogin = Boolean(process.env.E2E_EMAIL && process.env.E2E_PASSWORD);
+/** Lauf gegen die erfundenen Testdaten (npm run e2e:mock): Nur dort darf ein Test Daten ändern. */
+export const mock = process.env.E2E_MOCK === '1';
+export const MOCK_URL = 'http://127.0.0.1:54329';
 // Grenzen für Ladezeiten in ms; über die Umgebung anpassbar.
 export const MAX_LOAD_MS = Number(process.env.E2E_MAX_LOAD_MS || 10_000);
 export const MAX_NAV_MS = Number(process.env.E2E_MAX_NAV_MS || 8_000);
@@ -19,7 +22,8 @@ export const test = base.extend<{ problems: Problems }>({
       if (msg.type() !== 'error') return;
       const text = msg.text();
       if (IGNORED.some(r => r.test(text))) return;
-      problems.list.push(`console: ${text} (${page.url()})`);
+      // Bei „Failed to load resource“ steht die Adresse nicht im Text, sondern nur am Ort der Meldung.
+      problems.list.push(`console: ${text} ${msg.location().url} (${page.url()})`);
     });
     page.on('pageerror', err => problems.list.push(`pageerror: ${err.message} (${page.url()})`));
     page.on('response', res => {
@@ -31,6 +35,31 @@ export const test = base.extend<{ problems: Problems }>({
 });
 
 export { expect };
+
+export const main = (page: Page) => page.locator('main.content');
+export const nav = (page: Page) => page.getByRole('navigation', { name: 'Main navigation' });
+/** Zahl aus einem Text wie „$1,250“ oder „All 23“; ohne Ziffern 0. */
+export const num = (text: string) => Number(text.replace(/[^\d.]/g, '')) || 0;
+/** Kalendertag in Berlin, verschoben um `days`. */
+export const berlinDay = (days = 0) => new Date(Date.now() + days * 86_400_000).toLocaleDateString('en-CA', { timeZone: 'Europe/Berlin' });
+
+/** Fehlende Daten sind live ein Grund zum Überspringen, mit den festen Testdaten aber ein Fehler. */
+export function needs(ok: boolean, what: string) {
+  if (mock) expect(ok, `test data must contain ${what}`).toBe(true);
+  else test.skip(!ok, `no ${what}`);
+}
+
+/** Zweite Person in einem eigenen Browser-Kontext anmelden. */
+export async function signIn(browser: Browser, login: string, password = process.env.E2E_PASSWORD!) {
+  const context = await browser.newContext({ storageState: { cookies: [], origins: [] }, locale: 'en-GB', timezoneId: 'Europe/Berlin' });
+  const page = await context.newPage();
+  await page.goto('/login');
+  await page.getByLabel('Email or username').fill(login);
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.waitForURL(url => !url.pathname.startsWith('/login'));
+  return { page, close: () => context.close() };
+}
 
 function note(label: string, ms: number) {
   test.info().annotations.push({ type: 'timing', description: `${label}: ${ms} ms` });

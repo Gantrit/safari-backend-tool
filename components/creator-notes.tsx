@@ -52,9 +52,10 @@ export function DeleteFanNote({ id, lang }: { id: string; lang: Lang }) {
   async function run() {
     if (state === 'idle') { setState('confirm'); return; }
     setState('busy');
-    const res = await fetch(`/api/creators/notes?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
-    const body = await res.json().catch(() => ({}));
-    if (!res.ok) { setError(body.error || `Error ${res.status}`); setState('idle'); return; }
+    // Ohne Verbindung wirft fetch: der Knopf muss danach wieder bedienbar sein.
+    const res = await fetch(`/api/creators/notes?id=${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => null);
+    const body = await res?.json().catch(() => null);
+    if (!res?.ok) { setError(body?.error || `Error ${res?.status ?? ''}`); setState('idle'); return; }
     router.refresh();
   }
 
